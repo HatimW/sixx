@@ -1,0 +1,2982 @@
+<!doctype html>
+<html lang="en" class="scroll-smooth">
+  <head>
+    <meta charset="utf-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1"/>
+    <title>Sixx</title>
+    <meta name="theme-color" content="#0b1220">
+    <script>
+      // Tailwind dark mode by class (must be defined before Tailwind CDN)
+      (function () {
+        const TW = (window.tailwind = window.tailwind || {});
+        TW.config = Object.assign({}, TW.config || {}, { darkMode: 'class' });
+      })();
+
+      // Force dark permanently
+      (function () {
+        document.documentElement.classList.add('dark');
+        try { localStorage.setItem('sixx_theme', 'dark'); } catch {}
+        const meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) meta.setAttribute('content', '#0b1220');
+      })();
+    </script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+      /* Error bubble */
+      #sixxErr{display:none;position:fixed;bottom:12px;right:12px;max-width:66ch;background:#fef2f2;color:#991b1b;border:1px solid #fecaca;border-radius:12px;padding:12px 14px;box-shadow:0 6px 24px rgba(0,0,0,.12);font:12px/1.4 ui-monospace,Menlo,Monaco,Consolas,"Liberation Mono","Courier New",monospace;z-index:99999}
+      /* DnD helpers */
+      .chip-dragging{opacity:.6;outline:2px dashed #94a3b8}
+      .day-drop-ok{outline:2px dashed #60a5fa; outline-offset:2px}
+      .dot{display:inline-block;width:6px;height:6px;border-radius:9999px;margin-right:2px}
+      details>summary::-webkit-details-marker{display:none}
+
+      /* Dark-mode base */
+      :root {
+        --sixx-dark-panel: #0b1220;
+        --sixx-dark-card: #0f172a;
+        --sixx-dark-muted: #93a4b8;
+      }
+      .dark .dk-card {
+        background: var(--sixx-dark-card) !important;
+        border-color: #233048 !important;
+        box-shadow: 0 10px 30px rgba(0,0,0,.35);
+      }
+      .dark .dk-surface {
+        background: rgba(30,41,59,.72) !important;
+        border-color: #273043 !important;
+      }
+      .dark .dk-muted { color: var(--sixx-dark-muted) !important; }
+
+      /* Tag chips readable on pastels */
+      .tag-chip {
+        color: #0f172a !important;
+        border: 1px solid rgba(0,0,0,.18);
+        box-shadow: 0 1px 0 rgba(255,255,255,.35) inset;
+      }
+
+      /* Pass chips in dark */
+      .dark .pass-chip {
+        border-color: #2d3a55 !important;
+        box-shadow: 0 0 0 1px rgba(255,255,255,.04) inset;
+      }
+
+      /* Buttons */
+      .btn { outline: none; border-radius: 14px; }
+      .btn:focus-visible { box-shadow: 0 0 0 3px rgba(56,189,248,.45); }
+
+      /* Inputs: matte look */
+      .dark .ui-input, .dark .ui-select, .dark .ui-textarea {
+        background: #0f1a2b !important;
+        border-color: #2a3a57 !important;
+        color: #e5e7eb !important;
+      }
+      .ui-input, .ui-select, .ui-textarea {
+        border-radius: 12px;
+        border-width: 1px;
+      }
+
+      /* Matte custom select arrow (no glossy mac look) */
+      .ui-select {
+        -webkit-appearance: none; appearance: none;
+        background-image: url("data:image/svg+xml,%3Csvg width='20' height='20' viewBox='0 0 20 20' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath fill='%23a7b0c0' d='M5.8 7.5a1 1 0 0 1 1.4 0L10 10.3l2.8-2.8a1 1 0 1 1 1.4 1.4l-3.5 3.6a1 1 0 0 1-1.4 0L5.8 8.9a1 1 0 0 1 0-1.4z'/%3E%3C/svg%3E");
+        background-repeat: no-repeat;
+        background-position: right .7rem center;
+        padding-right: 2rem;
+      }
+
+      /* Quiz: nicer choice states */
+      .choice {
+        transition: border-color .15s, background-color .15s, transform .06s;
+      }
+      .choice:active { transform: scale(.995); }
+      .choice--idle { border-color: #475569; background-color: #0f172a; }
+      .choice--hover:hover { background-color: #1f2937; }
+      .choice--correct { border-color: #10b981; background-color: rgba(16,185,129,.12); }
+      .choice--wrong { border-color: #f43f5e; background-color: rgba(244,63,94,.12); }
+
+      /* Subtle gradient header vibe */
+      .grad-header {
+        background: linear-gradient(135deg, rgba(14,165,233,.18), rgba(139,92,246,.16));
+        border: 1px solid rgba(148,163,184,.18);
+      }
+
+      /* Tiny polish */
+      .table-hover tr:hover > td { background: rgba(148,163,184,.06); }
+      .th-muted { color:#cbd5e1; font-weight:600; }
+    </style>
+  </head>
+  <body class="bg-slate-950 text-slate-100">
+    <div id="root"></div>
+    <div id="sixxErr"><div style="font-weight:700;margin-bottom:6px;">Sixx runtime error</div><pre id="sixxErrT" style="white-space:pre-wrap;margin:0;"></pre></div>
+
+    <script src="https://unpkg.com/react@18/umd/react.development.js" crossorigin></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js" crossorigin></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+    <script type="text/babel">
+      const {useState,useMemo,useEffect,useRef} = React;
+
+      // ---------- utils ----------
+      const startOfDay = d=>{const x=new Date(d);x.setHours(0,0,0,0);return x;};
+      const today = ()=> startOfDay(new Date());
+      const addDays=(d,n)=>{const x=new Date(d);x.setDate(x.getDate()+n);return startOfDay(x);};
+      const fmt = d=> d? new Date(d).toISOString().slice(0,10) : "";
+      const toDate = s=> s? startOfDay(new Date(s+"T00:00:00")) : null;
+      const isSame=(a,b)=> a&&b&&a.getTime()===b.getTime();
+      const isBefore=(a,b)=> a&&b&&a.getTime()<b.getTime();
+      const clsx=(...xs)=> xs.filter(Boolean).join(" ");
+
+      // Error helper bubble
+      window.addEventListener('error', e=>{
+        const box=document.getElementById('sixxErr'); const t=document.getElementById('sixxErrT');
+        if(box&&t){box.style.display='block'; t.textContent=String(e?.error?.stack||e?.message||e);}
+      });
+      window.addEventListener('unhandledrejection', e=>{
+        const box=document.getElementById('sixxErr'); const t=document.getElementById('sixxErrT');
+        if(box&&t){box.style.display='block'; t.textContent=String(e?.reason?.stack||e?.reason||e);}
+      });
+
+      // ---------- constants ----------
+const PASS_OPTIONS = [
+  "Notes",
+  "Read",
+  "Tape",
+  "Quiz",
+  "Flashcards",
+  "Summarize",
+  "Review",
+  "Active Recall",
+  "Anki",
+  "Practice Questions",
+  "Teach-Back",
+  "Whiteboard",
+  "Mind Map",
+  "Case Review",
+  "Group Study",
+  "Audio Review",
+  "Lecture Rewatch",
+  "Cheat Sheet",
+  "Sketch/Diagram"
+];
+
+/* Default “fallback” strategies by pass index (used when nothing is customized) */
+/* P1 and P2 are now Notes, Read (as requested). We keep other familiar ones next. */
+const DEFAULT_FALLBACKS = [
+  "Notes",        // P1
+  "Read",         // P2
+  "Quiz",         // P3
+  "Flashcards",   // P4
+  "Summarize",    // P5
+  "Review",       // P6
+  "Review",       // P7
+  "Review",       // P8
+  "Review"        // P9
+];
+// Convert an uploaded File to a data: URL (safe to store in localStorage)
+async function fileToDataUrl(file){
+  return new Promise((resolve,reject)=>{
+    const reader = new FileReader();
+    reader.onload  = ()=> resolve(reader.result);
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
+      const DEFAULT_SETTINGS={
+        defaultOffsets:[0,1,4,6,9,13],
+        anchorLastPassDays:2,
+        autoRoll:true,
+        density:"compact",
+        tags:[
+          {id:"foundations1",label:"Foundations1",color:"#D6E4FF"},
+          {id:"pharm",label:"Pharm",color:"#FFE4E6"},
+          {id:"cardio",label:"Cardio",color:"#E0F2FE"}
+        ],
+        defaultPassStrategies: DEFAULT_FALLBACKS,
+        blocks:[]
+      };
+      // --- Pomodoro defaults ---
+const DEFAULT_POMODORO = {
+  focusMin: 25,
+  shortBreakMin: 5,
+  longBreakMin: 15,
+  longEvery: 4,
+  floatingVisible: true,
+  // runtime state (persisted so the timer survives refresh)
+  state: {
+    mode: "focus",       // "focus" | "short" | "long"
+    running: false,
+    remainingMs: 25*60*1000,
+    lastTick: 0,         // Date.now() when last started/resumed (for catch-up)
+    focussesDone: 0      // completed focus intervals in this set
+  }
+};
+
+      /* Vibrant pass chip backgrounds (dark mode boosted) */
+      const PASS_BG={
+        1:"bg-red-200 dark:bg-red-500/90",
+        2:"bg-orange-200 dark:bg-orange-500/90",
+        3:"bg-yellow-200 dark:bg-amber-500/90",
+        4:"bg-green-200 dark:bg-emerald-500/90",
+        5:"bg-blue-200 dark:bg-sky-500/90",
+        6:"bg-purple-200 dark:bg-violet-500/90",
+        7:"bg-pink-200 dark:bg-pink-500/90",
+        8:"bg-violet-200 dark:bg-indigo-500/90",
+        9:"bg-indigo-200 dark:bg-blue-600/90"
+      };
+
+      /* Colors for timeline dots/segments */
+      const PASS_COLORS={1:"#ef4444",2:"#f59e0b",3:"#facc15",4:"#22c55e",5:"#0ea5e9",6:"#8b5cf6",7:"#ec4899",8:"#6366f1",9:"#2563eb"};
+
+      // Timeline constants
+      const TL_UNIT = 8;    // px per pass (height contribution)
+      const TL_MAXH = 120;  // max column height
+      const TL_MIN_SEG = 6; // min segment height for visibility
+
+      const passLabel = (lecture, settings, passIdx) =>
+        (lecture?.passStrategies?.[passIdx]) ??
+        (settings?.defaultPassStrategies?.[passIdx]) ??
+        (DEFAULT_FALLBACKS[passIdx] || "Review");
+
+      const isQuizLabel = (label)=> String(label||'').trim().toLowerCase()==='quiz';
+
+      // ---------- helpers ----------
+      // ---- ICS helpers (URL + parser) ----
+function normalizeICSUrl(raw){
+  if(!raw) return "";
+  let u = String(raw).trim();
+  if(u.startsWith("webcal://")) u = "https://" + u.slice("webcal://".length);
+  // Some systems use "webcals://" (ssl). Swap to https as well.
+  if(u.startsWith("webcals://")) u = "https://" + u.slice("webcals://".length);
+  return u;
+}
+
+// RFC5545 line unfolding: join lines that start with space/tab
+function unfoldICS(text){
+  return text.replace(/\r\n[ \t]/g, "").replace(/\n[ \t]/g, "");
+}
+
+// Extract ISO date (YYYY-MM-DD) from DTSTART variants
+function dateFromDTSTART(line){
+  // Examples:
+  // DTSTART:20240901
+  // DTSTART:20240901T130000Z
+  // DTSTART;TZID=America/New_York:20240901T090000
+  const m = line.match(/DTSTART(?::|;[^:]*:)(\d{8})(?:T\d{6}Z?)?/i);
+  if(!m) return null;
+  const y = m[1].slice(0,4), mo = m[1].slice(4,6), d = m[1].slice(6,8);
+  return `${y}-${mo}-${d}`;
+}
+
+// Return [{title, date}] from .ics text
+function parseICS(icsText){
+  const out = [];
+  const t = unfoldICS(String(icsText||""));
+  // Split by VEVENT
+  const chunks = t.split(/BEGIN:VEVENT/i).slice(1);
+  for(const ch of chunks){
+    const body = ch.split(/END:VEVENT/i)[0] || "";
+    // SUMMARY
+    const sumMatch = body.match(/SUMMARY:(.+)/i);
+    // If SUMMARY may include parameters (rare), also try SUMMARY;...:
+    const sumMatch2 = sumMatch || body.match(/SUMMARY;[^:]*:(.+)/i);
+    const summary = sumMatch2 ? sumMatch2[1].trim() : "";
+    // DTSTART
+    const dtLineMatch = body.match(/DTSTART[^\r\n]*/i);
+    const date = dtLineMatch ? dateFromDTSTART(dtLineMatch[0]) : null;
+    if(date && summary) out.push({title: summary, date});
+  }
+  return out;
+}
+      function downloadText(name, text, type='application/json'){
+        const blob=new Blob([text],{type});
+        const url=URL.createObjectURL(blob);
+        const a=document.createElement('a');
+        a.href=url; a.download=name; a.click();
+        setTimeout(()=> URL.revokeObjectURL(url), 1500);
+      }
+
+      // ---------- quiz session storage (new) ----------
+      const QUIZ_SESS_KEY = "sixx_quiz_sessions_v1";
+      const getQuizSessions = () => {
+        try { return JSON.parse(localStorage.getItem(QUIZ_SESS_KEY)||"{}"); } catch { return {}; }
+      };
+      const setQuizSessions = (obj) => {
+        try { localStorage.setItem(QUIZ_SESS_KEY, JSON.stringify(obj)); } catch {}
+      };
+      const saveQuizSession = (lectureId, payload) => {
+        const all = getQuizSessions();
+        all[lectureId] = payload;
+        setQuizSessions(all);
+      };
+      const loadQuizSession = (lectureId) => {
+        const all = getQuizSessions();
+        return all[lectureId] || null;
+      };
+      const deleteQuizSession = (lectureId) => {
+        const all = getQuizSessions();
+        if (all[lectureId]) { delete all[lectureId]; setQuizSessions(all); }
+      };
+      const hasQuizSession = (lectureId) => !!loadQuizSession(lectureId);
+
+      // ---------- scheduling ----------
+      function seedPassDates(pass1Str, passes, settings, block) {
+        const p1 = toDate(pass1Str);
+        if(!p1) return [];
+        const out = Array(passes).fill(null);
+        out[0]=p1;
+        for(let i=1;i<passes-1;i++){
+          const lastOff=settings.defaultOffsets.length? settings.defaultOffsets.at(-1) : 2;
+          const off = settings.defaultOffsets[i] !== undefined ? settings.defaultOffsets[i] : lastOff + 2*(i-(settings.defaultOffsets.length-1));
+          out[i]=addDays(p1, off);
+        }
+        if(passes>=2){
+          const be = block? toDate(block.end) : null;
+          if(be) out[passes-1]=addDays(be, -Math.abs(settings.anchorLastPassDays));
+          else {
+            const lastOff=settings.defaultOffsets.length? settings.defaultOffsets.at(-1) : 2;
+            const off = settings.defaultOffsets[passes-1] !== undefined ? settings.defaultOffsets[passes-1] : lastOff + 2*(passes-1-(settings.defaultOffsets.length-1));
+            out[passes-1]=addDays(p1, off);
+          }
+        }
+        return out.map(fmt);
+      }
+    // Strict, mutually-exclusive due computation.
+// bucket ∈ {'overdue','today','tomorrow','future',null}
+function computeDueStatus(passDatesStr, done, autoRoll){
+  const t = today();
+  const t1 = addDays(t, 1);
+  const pending = (passDatesStr||[]).map(toDate).map((d,i)=>({d,i}))
+    .filter(x=> x.d && !done?.[x.i])
+    .sort((a,b)=> a.d - b.d);
+
+  if (!pending.length) {
+    return { nextDate:null, nextPass:null, bucket:null };
+  }
+
+  const earliest = pending[0];
+  const rawDate = earliest.d;
+
+  let bucket = 'future';
+  if (isBefore(rawDate, t)) bucket = 'overdue';
+  else if (isSame(rawDate, t)) bucket = 'today';
+  else if (isSame(rawDate, t1)) bucket = 'tomorrow';
+
+  // For display only, honor auto-roll by shifting the *shown* nextDate forward,
+  // but do NOT change the bucket (prevents "overdue & tomorrow" double-listing).
+  let shownDate = rawDate;
+  if (autoRoll && bucket === 'overdue') shownDate = t1;
+
+  return {
+    nextDate: shownDate,
+    nextPass: earliest.i + 1,
+    bucket
+  };
+}
+
+      // ---------- primitives ----------
+      const Card = ({children,className,...rest}) => (
+        <div {...rest} className={clsx(
+          "rounded-2xl border border-slate-800 bg-slate-900 shadow-sm dark:shadow-black/30 dk-card",
+          className
+        )}>{children}</div>
+      );
+      const SectionTitle = ({children,sub}) => (
+        <div className="flex items-center justify-between mb-3">
+          <div className="text-sm font-semibold">{children}{sub && <span className="ml-2 text-xs text-slate-400">{sub}</span>}</div>
+        </div>
+      );
+      const ToolbarButton = ({children,onClick,primary,disabled,title}) => (
+        <button onClick={onClick} disabled={disabled} title={title}
+          className={clsx(
+            "btn px-3 py-2 text-sm transition-all border",
+            "shadow-[0_6px_18px_rgba(0,0,0,0.18)]",
+            disabled? "opacity-60 cursor-not-allowed":"",
+            primary
+              ? "bg-slate-50 text-slate-900 border-slate-200 hover:bg-white active:scale-[.98]"
+              : "bg-slate-800 text-slate-100 border-slate-600 hover:bg-slate-700 active:scale-[.98]"
+          )}
+          style={{backdropFilter:'saturate(1.1)'}}
+        >{children}</button>
+      );
+
+      // ---------- Modal ----------
+    function Modal({open,onClose,children,maxW="max-w-6xl", backdropClosable=true}) {
+  if(!open) return null;
+  const closeIfBackdrop = (e)=>{ if(e.target===e.currentTarget) onClose?.(); };
+  return (
+    <div className="fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center p-3 z-50"
+         onMouseDown={backdropClosable ? closeIfBackdrop : undefined}>
+      <Card className={`w-full ${maxW} p-3 rounded-xl`} onMouseDown={(e)=> e.stopPropagation()}>
+        {children}
+      </Card>
+    </div>
+  );
+}
+
+      // ---------- Block Board ----------
+      function BlockBoard({itemsByDate,startDate,endDate,onMovePass,density="compact",strategyFor}){
+        if(!startDate||!endDate) return null;
+        const start=toDate(startDate), end=toDate(endDate);
+        let days=Math.max(1, Math.round((end-start)/(24*3600*1000))+1);
+        days=Math.min(days, 370);
+        const ds=Array.from({length:days},(_,i)=> addDays(start,i));
+
+        const scrollerRef=useRef(null);
+        useEffect(()=>{
+          const idx=ds.findIndex(d=> isSame(d,today()));
+          if(idx>2 && scrollerRef.current){
+            const el=scrollerRef.current;
+            const cellW=density==="compact"?160:190;
+            el.scrollLeft=Math.max(0, idx*cellW - 3*cellW);
+          }
+        },[days,density]);
+
+        const onDragStart=(e,payload)=>{ e.dataTransfer.setData("text/plain", JSON.stringify(payload)); e.currentTarget.classList.add('chip-dragging'); };
+        const onDragEnd=e=> e.currentTarget.classList.remove('chip-dragging');
+        const allowDrop=e=>{ e.preventDefault(); e.currentTarget.classList.add('day-drop-ok'); };
+        const clearDrop=e=> e.currentTarget.classList.remove('day-drop-ok');
+        const handleDrop=(e,targetDate)=>{ const data=e.dataTransfer.getData("text/plain"); clearDrop(e); if(!data) return; try{ const {id,passIndex}=JSON.parse(data); onMovePass&&onMovePass(id,passIndex,targetDate);}catch{} };
+
+        const chipClass = density==="compact" ? "px-1.5 py-0.5 text-[10.5px] rounded-md" : "px-2 py-1 text-[11px] rounded-lg";
+        const dayClass = density==="compact" ? "w-[160px]" : "w-[190px]";
+        const maxRenderPerDay = density==="compact" ? 10 : 8;
+
+        return (
+          <Card>
+            <div ref={scrollerRef} className="overflow-auto whitespace-nowrap p-2">
+              <div className="inline-flex gap-2">
+                {ds.map((d,i)=>{
+                  const key=fmt(d);
+                  const items=itemsByDate[key]||[];
+                  const isT=isSame(d,today());
+                  return (
+                    <div key={i}
+                      onDragOver={allowDrop}
+                      onDragLeave={clearDrop}
+                      onDrop={(e)=>handleDrop(e,d)}
+                      className={clsx(
+                        dayClass,
+                        "rounded-xl p-2 align-top border bg-slate-800/70 border-slate-700 hover:border-slate-600 transition-colors dk-surface",
+                        isT && "ring-2 ring-yellow-300"
+                      )}
+                    >
+                      <div className="text-[11px] font-medium text-slate-300 flex items-center gap-2 mb-1">
+                        <span>{d.toLocaleDateString(undefined,{weekday:'short', month:'short', day:'numeric'})}</span>
+                        {isT && <span className="text-[10px] text-yellow-300">Today</span>}
+                        <span className="text-[10px] text-slate-400 ml-auto">{items.length}</span>
+                      </div>
+                      <div className="space-y-1">
+                        {items.slice(0,maxRenderPerDay).map((it,idx)=>(
+                          <div key={idx}
+                            draggable
+                            onDragStart={(e)=>onDragStart(e,{id:it.id,passIndex:it.passIndex})}
+                            onDragEnd={onDragEnd}
+                            title={`P${it.pass} — ${strategyFor(it.id, it.pass-1)} • ${it.title}`}
+                            className={clsx(
+                              "pass-chip border text-white flex items-center gap-1 cursor-move",
+                              chipClass, PASS_BG[it.pass]||"bg-slate-50",
+                              "border-slate-700"
+                            )}
+                          >
+                            <span className="shrink-0">{it.done?"✓":"•"}</span>
+                            <span className="truncate">{it.title}</span>
+                            <span className="text-[10px] ml-auto">P{it.pass}</span>
+                          </div>
+                        ))}
+                        {items.length>maxRenderPerDay && <div className="text-[10px] text-slate-400 italic dk-muted">+{items.length-maxRenderPerDay} more</div>}
+                        {items.length===0 && <div className="text-[11px] text-slate-400 italic dk-muted">—</div>}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </Card>
+        );
+      }
+
+      // ---------- Timeline & Calendar ----------
+      function BlockTimeline({itemsByDate,startDate,endDate}){
+        if(!startDate||!endDate) return null;
+        const start=toDate(startDate), end=toDate(endDate);
+        const days=Math.max(1, Math.round((end-start)/(24*3600*1000))+1);
+        const arr=Array.from({length:days},(_,i)=> addDays(start,i));
+
+        return (
+          <div>
+            <div className="text-xs text-slate-300 mb-2">Days {days}</div>
+            <div className="flex items-end gap-[6px]" style={{height:TL_MAXH+20}}>
+              {arr.map((d,i)=>{
+                const k=fmt(d);
+                const items=itemsByDate[k]||[];
+                const counts={}; items.forEach(it=>{counts[it.pass]=(counts[it.pass]||0)+1;});
+                const total=items.length;
+
+                const segmentsRaw=[];
+                Object.keys(counts).sort((a,b)=> Number(a)-Number(b)).forEach(p=>{
+                  const c=counts[p];
+                  for(let j=0;j<c;j++){
+                    segmentsRaw.push({color:PASS_COLORS[p]||"#e5e7eb"});
+                  }
+                });
+
+                const maxSegments = Math.floor(TL_MAXH/TL_UNIT);
+                const overflow = Math.max(0, segmentsRaw.length - maxSegments);
+                const shown = segmentsRaw.slice(-maxSegments);
+                const isToday = isSame(d,today());
+
+                return (
+                  <div key={i}
+                       className={clsx("w-[12px] rounded-md overflow-hidden flex flex-col justify-end border bg-slate-700",
+                                       "border-slate-700", isToday && "ring-1 ring-yellow-300/80")}
+                       title={`${k} • ${total} due`}>
+                    {shown.map((seg,idx)=><div key={idx} style={{height:Math.max(TL_UNIT,TL_MIN_SEG), background:seg.color}}/>)}
+                    {overflow>0 && <div className="text-[9px] text-center leading-none py-0.5 bg-slate-800">+{overflow}</div>}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        );
+      }
+
+      function BlockCalendar({itemsByDate,startDate,endDate}){
+        if(!startDate||!endDate) return null;
+        const start=toDate(startDate), end=toDate(endDate);
+        const totalDays=Math.max(1, Math.round((end-start)/(24*3600*1000))+1);
+        const days=Array.from({length:totalDays},(_,i)=> addDays(start,i));
+        const mondayIndex=d=> (d.getDay()+6)%7;
+        const headPad=mondayIndex(days[0]);
+        const padded=Array(headPad).fill(null).concat(days);
+        const weeks=[]; for(let i=0;i<padded.length;i+=7) weeks.push(padded.slice(i,i+7));
+
+        return (
+          <Card>
+            <div className="p-3">
+              <table className="w-full text-[11px]">
+                <thead className="sticky top-0 bg-slate-900/95 backdrop-blur z-10">
+                  <tr className="text-slate-300">
+                    {['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(d=><th key={d} className="py-1 text-left font-medium">{d}</th>)}
+                  </tr>
+                </thead>
+                <tbody>
+                  {weeks.map((wk,wi)=>(
+                    <tr key={wi} className="align-top">
+                      {wk.map((d,di)=>{
+                        if(!d) return <td key={di} className="h-[72px] align-top"></td>;
+                        const k=fmt(d); const items=itemsByDate[k]||[]; const dots=items.slice(0,50);
+                        const isT=isSame(d,today());
+                        const isMonthStart = d.getDate()===1;
+                        const monthShort = d.toLocaleDateString(undefined,{month:'short'});
+                        return (
+                          <td key={di} className={clsx(
+                                "align-top p-1 border rounded-md",
+                                "border-slate-800",
+                                isT && "ring-1 ring-yellow-300/70"
+                              )}>
+                            <div className="text-[10px] text-slate-300 mb-1">
+                              {isMonthStart && (
+                                <span className="mr-1 px-1.5 py-[1px] rounded-md border border-slate-700 bg-slate-800 text-[10px]">
+                                  {monthShort}
+                                </span>
+                              )}
+                              {d.getDate()} <span className="text-slate-400 dk-muted">({items.length})</span>
+                            </div>
+                            <div className="flex flex-wrap gap-[3px]">
+                              {dots.map((it,i)=>(<span key={i} className="dot" title={`P${it.pass} • ${it.title}`} style={{background:PASS_COLORS[it.pass]||"#e5e7eb"}}/>))}
+                              {items.length>dots.length && <span className="text-[10px] text-slate-400 dk-muted">+{items.length-dots.length}</span>}
+                            </div>
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+        );
+      }
+
+      // ---------- Tag chips ----------
+      function TagChips({tags,settings,onChange}){
+        const toggle=(id,checked)=>{ const set=new Set(tags||[]); checked? set.add(id): set.delete(id); onChange(Array.from(set)); };
+        return (
+          <div className="flex gap-1 flex-wrap">
+            {(tags||[]).map(tid=>{
+              const t=settings.tags.find(x=>x.id===tid);
+              return t? <span key={tid} className="px-2 py-0.5 rounded-full text-[10px] tag-chip" style={{background:t.color}}>{t.label}</span> : null;
+            })}
+            <div className="relative">
+              <details className="inline-block">
+                <summary className="list-none cursor-pointer text-xs px-2 py-0.5 rounded-lg border border-slate-700 text-slate-200 bg-slate-800">Edit</summary>
+                <div className="absolute z-10 mt-1 p-2 bg-slate-900 rounded-xl shadow border border-slate-700 w-56">
+                  <div className="max-h-52 overflow-auto space-y-1">
+                    {settings.tags.map(t=>(
+                      <label key={t.id} className="text-xs flex items-center gap-2">
+                        <input type="checkbox" className="accent-slate-700" checked={(tags||[]).includes(t.id)} onChange={(e)=>toggle(t.id,e.target.checked)}/>
+                        <span className="px-2 py-0.5 rounded-full tag-chip" style={{background:t.color}}>{t.label}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              </details>
+            </div>
+          </div>
+        );
+      }
+
+      // ---------- Inline title (used outside Lecture List) ----------
+      function InlineTitle({lecture,onSave}){
+        const [editing,setEditing]=useState(false);
+        const [val,setVal]=useState(lecture.title);
+        useEffect(()=> setVal(lecture.title),[lecture.title]);
+        return editing?(
+          <input autoFocus className="ui-input font-medium px-2 py-1"
+            value={val}
+            onChange={e=>setVal(e.target.value)}
+            onBlur={()=>{setEditing(false); if(val.trim()!==lecture.title) onSave(val.trim());}}
+            onKeyDown={e=>{ if(e.key==='Enter'){e.currentTarget.blur();} if(e.key==='Escape'){setEditing(false); setVal(lecture.title);} }}
+          />
+        ):(
+          <button className="font-medium hover:underline decoration-2 underline-offset-4" onClick={()=>setEditing(true)}>{lecture.title}</button>
+        );
+      }
+
+      // ---------- Quiz Modal (save & exit + resume) ----------
+      function QuizModal({open,onClose,lecture,onFinished,passIndexToMark}){
+        const q=lecture?.quiz;
+        const [idx,setIdx]=React.useState(0);
+        const [answers,setAnswers]=React.useState({}); // qid -> choiceId
+        const [checked,setChecked]=React.useState({}); // qid -> viewed/check state
+        const [startTs,setStartTs] = React.useState(Date.now());
+        const [resumed,setResumed] = React.useState(false);
+
+        // When opened, try to resume saved state for this lecture
+        React.useEffect(()=>{
+          if(open && lecture?.id && q){
+            const sess = loadQuizSession(lecture.id);
+            if (sess && Array.isArray(q.questions) && q.questions.length) {
+              const currentIds = q.questions.map(x=> String(x.id));
+              const ok = Array.isArray(sess.qIds) && sess.qIds.length===currentIds.length &&
+                         sess.qIds.every((id,i)=> id===currentIds[i]);
+              if(ok){
+                setIdx(Math.min(Math.max(0, Number(sess.idx||0)), q.questions.length-1));
+                setAnswers(sess.answers || {});
+                setChecked(sess.checked || {});
+                setStartTs(sess.startTs || Date.now());
+                setResumed(true);
+              } else {
+                deleteQuizSession(lecture.id);
+                setIdx(0); setAnswers({}); setChecked({}); setStartTs(Date.now()); setResumed(false);
+              }
+            } else {
+              setIdx(0); setAnswers({}); setChecked({}); setStartTs(Date.now()); setResumed(false);
+            }
+          }
+          if(!open){ setResumed(false); }
+        },[open, lecture?.id]);
+
+        if(!open||!q) return null;
+
+        const cur=q.questions[idx];
+        const total=q.questions.length;
+        const answeredCt=Object.keys(answers).length;
+        const progress=Math.round((answeredCt/total)*100);
+
+        const select=(qid,cid)=> setAnswers(a=> ({...a,[qid]:cid}));
+        const doCheck=(qid)=> setChecked(c=> ({...c,[qid]:true}));
+        const next=()=> setIdx(i=> Math.min(total-1, i+1));
+        const prev=()=> setIdx(i=> Math.max(0, i-1));
+        const computeScore=()=> q.questions.reduce((acc,qq)=> acc + ((answers[qq.id]||'')===String(qq.answerId)), 0);
+
+        const finish=()=>{
+          const score=computeScore();
+          const attempt={ ts:new Date().toISOString(), score, total, duration_sec: Math.round((Date.now()-startTs)/1000) };
+          if(lecture?.id) deleteQuizSession(lecture.id); // clear any saved session
+          onFinished?.(attempt, passIndexToMark);
+        };
+
+        const saveAndExit=()=>{
+          if(!lecture?.id) { onClose?.(); return; }
+          const qIds = q.questions.map(x=> String(x.id));
+          saveQuizSession(lecture.id, { idx, answers, checked, startTs, qIds, savedAt: Date.now() });
+          onClose?.();
+        };
+
+        const stateForChoice=(isChecked,isCorrect,picked)=>(
+          isChecked ? (isCorrect? "choice--correct" : (picked? "choice--wrong": "choice--idle")) : "choice--idle choice--hover"
+        );
+
+        return (
+          <Modal open={open} onClose={onClose} maxW="max-w-5xl" backdropClosable={false}>
+            {/* Header */}
+            <div className="grad-header rounded-xl p-3 mb-3 flex items-center gap-3">
+              <div className="text-sm font-semibold">{q.title || 'Quiz'}</div>
+              <div className="ml-auto text-[11px] text-slate-200">{idx+1}/{total} questions • Answered {answeredCt}/{total}</div>
+            </div>
+
+            {/* Resume banner */}
+            {resumed && (
+              <div className="mb-3 text-[11px] text-slate-300">
+                Resumed from a saved session • progress {progress}%
+              </div>
+            )}
+
+            {/* Progress */}
+            <div className="w-full h-2 bg-slate-800 rounded-full overflow-hidden mb-3 border border-slate-700">
+              <div className="h-full bg-gradient-to-r from-sky-400 to-violet-400" style={{width:`${progress}%`}}></div>
+            </div>
+
+            {/* Question */}
+            <div className="p-4 rounded-xl border border-slate-700 bg-slate-900/80">
+              <div className="text-base font-medium mb-3">{cur.prompt}</div>
+              <div className="space-y-2">
+                {cur.choices.map(ch=>{
+                  const picked = answers[cur.id]===String(ch.id);
+                  const isChecked = !!checked[cur.id];
+                  const isCorrect = String(cur.answerId)===String(ch.id);
+                  return (
+                    <label key={ch.id}
+                      className={clsx("choice flex items-center gap-3 px-3 py-2 rounded-xl border",
+                        stateForChoice(isChecked,isCorrect,picked)
+                      )}>
+                      <input type="radio" name={`q-${cur.id}`} className="accent-slate-700"
+                        checked={picked}
+                        onChange={()=> select(cur.id,String(ch.id))}
+                      />
+                      <span className="text-sm">{ch.text}</span>
+                    </label>
+                  );
+                })}
+              </div>
+
+              <div className="mt-3 flex items-center gap-2">
+                <ToolbarButton onClick={()=> doCheck(cur.id)} disabled={!answers[cur.id]}>Check</ToolbarButton>
+                <div className="text-xs text-slate-300 ml-auto">
+                  {checked[cur.id] && (
+                    <span>
+                      {String(answers[cur.id])===String(cur.answerId) ? <span className="text-emerald-300">Correct</span> : <span className="text-rose-300">Incorrect</span>}
+                      {cur.explanation && <span className="text-slate-400"> • {cur.explanation}</span>}
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Nav */}
+            <div className="mt-4 flex items-center gap-2">
+              <ToolbarButton onClick={prev} disabled={idx===0}>Prev</ToolbarButton>
+              <ToolbarButton onClick={next} disabled={idx===total-1}>Next</ToolbarButton>
+              <div className="ml-auto flex items-center gap-3">
+                <div className="text-xs text-slate-300">Answered: {answeredCt}/{total}</div>
+                <ToolbarButton onClick={saveAndExit}>Save & Exit</ToolbarButton>
+                <ToolbarButton onClick={finish} primary>Finish</ToolbarButton>
+              </div>
+            </div>
+          </Modal>
+        );
+      }
+
+      // ---------- Import Quiz Dialog ----------
+      function ImportQuizDialog({open,onClose,onImported}){
+        const [text,setText]=React.useState("");
+        const [preview,setPreview]=React.useState(null);
+        const [error,setError]=React.useState("");
+
+        const splitCSVLine=(line)=>{
+          const out=[]; let cur=''; let q=false;
+          for(let i=0;i<line.length;i++){
+            const ch=line[i];
+            if(q){
+              if(ch==='"' && line[i+1]==='"'){ cur+='"'; i++; }
+              else if(ch==='"'){ q=false; }
+              else { cur+=ch; }
+            } else {
+              if(ch==='"'){ q=true; }
+              else if(ch===','){ out.push(cur); cur=''; }
+              else { cur+=ch; }
+            }
+          }
+          out.push(cur);
+          return out;
+        };
+        const parseCSV=(raw)=>{
+          const lines=(raw||'').split(/\r?\n/).filter(l=> l.trim().length>0);
+          if(!lines.length) return {headers:[],rows:[]};
+          const headers=splitCSVLine(lines[0]).map(h=>h.trim());
+          const rows=lines.slice(1).map(line=>{
+            const cols=splitCSVLine(line);
+            const obj={};
+            headers.forEach((h,i)=>{ obj[h]=(cols[i]??'').replace(/^"|"$/g,'').replace(/""/g,'"'); });
+            return obj;
+          });
+          return {headers,rows};
+        };
+        const questionsFromCSV=(parsed)=>{
+          const choiceKeys=(parsed.headers||[]).filter(h=> /^choice_/i.test(h)).sort();
+          return (parsed.rows||[]).map((r,idx)=>{
+            const choices=choiceKeys.map(k=> ({ id: k.split('_')[1].toLowerCase(), text: String(r[k]||'') })).filter(c=> c.text);
+            return {
+              id: r.qid || `q${idx+1}`,
+              type: 'mc',
+              prompt: String(r.prompt||'').trim(),
+              choices,
+              answerId: String(r.answer_id||'').toLowerCase(),
+              explanation: String(r.explanation||'')
+            };
+          }).filter(q=> q.prompt && q.choices.length>=2 && q.answerId);
+        };
+
+        const sanitizeQuizObj=(obj)=>{
+          const title=String(obj.title||'Quiz');
+          const qs=Array.isArray(obj.questions)? obj.questions: [];
+          const questions=qs.map((q,idx)=>({
+            id: String(q.id||`q${idx+1}`),
+            type: 'mc',
+            prompt: String(q.prompt||'').trim(),
+            choices: Array.isArray(q.choices)? q.choices.map(c=>({ id:String(c.id), text:String(c.text) })).filter(c=> c.id && c.text) : [],
+            answerId: String(q.answerId||''),
+            explanation: q.explanation? String(q.explanation): ''
+          })).filter(q=> q.prompt && q.choices.length>=2 && q.answerId);
+          if(!questions.length) throw new Error('No valid questions found.');
+          return {title, questions};
+        };
+
+        const makePreview=(raw,name)=>{
+          const lower=(name||'').toLowerCase();
+          if(lower.endsWith('.csv')){
+            const parsed=parseCSV(raw);
+            const questions=questionsFromCSV(parsed);
+            if(!questions.length) throw new Error('No questions found in CSV.');
+            return {title:'Imported Quiz', questions};
+          } else {
+            const obj=JSON.parse(raw);
+            if(Array.isArray(obj?.quizzes)){
+              const first=obj.quizzes[0];
+              if(!first) throw new Error('No quizzes in array.');
+              return sanitizeQuizObj(first);
+            } else {
+              return sanitizeQuizObj(obj);
+            }
+          }
+        };
+
+        const readFile=(file)=>{
+          if(!file) return;
+          const fr=new FileReader();
+          fr.onload = () => {
+            const content=String(fr.result||"");
+            try { const pv=makePreview(content, file.name||''); setPreview(pv); setError(""); }
+            catch(e){ setPreview(null); setError(String(e.message||e)); }
+          };
+          fr.readAsText(file);
+        };
+        const onPaste=(e)=>{
+          const v=e.target.value;
+          try { const pv=makePreview(v, 'pasted'); setPreview(pv); setError(""); }
+          catch(err){ setPreview(null); setError(String(err.message||err)); }
+          setText(v);
+        };
+        const doImport=()=>{ if(preview) onImported?.(preview); };
+
+        return (
+          <Modal open={open} onClose={onClose} maxW="max-w-2xl">
+            <div className="flex items-center justify-between mb-3">
+              <div className="text-sm font-semibold">Attach Quiz to Lecture</div>
+              <button className="text-slate-400" onClick={onClose}>✕</button>
+            </div>
+            <div className="space-y-3">
+              <div>
+                <label className="text-xs font-medium text-slate-200">Upload JSON or CSV</label>
+                <input type="file" accept=".json,.csv" className="mt-1 block w-full text-xs ui-input" onChange={(e)=> readFile(e.target.files?.[0])}/>
+              </div>
+              <div>
+                <label className="text-xs font-medium text-slate-200">Or paste here</label>
+                <textarea rows="6" className="mt-1 w-full ui-textarea px-3 py-2" placeholder='{"title":"Quiz","questions":[...]}' value={text} onChange={onPaste}></textarea>
+              </div>
+              <div className="text-xs text-slate-400">CSV header: <code>qid,prompt,choice_a,choice_b,choice_c,choice_d,answer_id,explanation</code></div>
+              {error && <div className="text-xs text-rose-300">{error}</div>}
+              {preview && (
+                <div className="text-xs text-slate-300">
+                  <div className="mb-1">Preview: <span className="font-semibold">{preview.title}</span> • {preview.questions.length} questions</div>
+                  <ul className="list-disc ml-5 space-y-0.5">
+                    {preview.questions.slice(0,3).map((qq,i)=> <li key={i}>{qq.prompt.slice(0,80)}{qq.prompt.length>80?'…':''}</li>)}
+                    {preview.questions.length>3 && <li>…</li>}
+                  </ul>
+                </div>
+              )}
+              <div className="flex justify-end gap-2">
+                <ToolbarButton onClick={onClose}>Cancel</ToolbarButton>
+                <ToolbarButton onClick={doImport} primary disabled={!preview}>Attach</ToolbarButton>
+              </div>
+            </div>
+          </Modal>
+        );
+      }
+    
+// ---------- Import Calendar (.ics file) ----------
+function ImportCalendarModal({open,onClose,settings,onImportLectures}){
+  const [events,setEvents] = React.useState([]);
+  const [status,setStatus] = React.useState("");
+  const [blockId,setBlockId] = React.useState("");
+  const [dedupe,setDedupe] = React.useState(true);
+  const [passes,setPasses] = React.useState(6);
+
+  React.useEffect(()=>{
+    if(open){
+      setStatus(""); setEvents([]);
+      setBlockId(settings.blocks?.[0]?.id || "");
+      setPasses(6);
+      setDedupe(true);
+    }
+  },[open]);
+
+  const readIcsFile = (file)=>{
+    if(!file){ setStatus("No file selected."); return; }
+    const fr = new FileReader();
+    fr.onload = ()=> {
+      try {
+        const txt = String(fr.result||"");
+        const ev = parseICS(txt);
+        if(!ev.length){ setStatus("No events found in file."); setEvents([]); return; }
+        setEvents(ev);
+        const dates = ev.map(e=> e.date).sort();
+        setStatus(`Found ${ev.length} events • ${dates[0]} → ${dates[dates.length-1]}`);
+      } catch(err){
+        setStatus("Could not parse .ics file.");
+        setEvents([]);
+      }
+    };
+    fr.readAsText(file);
+  };
+
+  const proceed = ()=>{
+    if(!events.length){ setStatus("Nothing to import."); return; }
+    onImportLectures({ events, blockId, passes, dedupe });
+    onClose?.();
+  };
+
+  return (
+    <Modal open={open} onClose={onClose} maxW="max-w-2xl">
+      <div className="flex items-center justify-between mb-3">
+        <div className="text-sm font-semibold">Import Calendar (.ics)</div>
+        <button className="text-slate-400" onClick={onClose}>✕</button>
+      </div>
+
+      <div className="space-y-3">
+        <div>
+          <label className="text-xs font-medium text-slate-200">Upload .ics file</label>
+          <input
+            type="file"
+            accept=".ics,text/calendar"
+            className="mt-1 block w-full text-xs ui-input"
+            onChange={(e)=> readIcsFile(e.target.files?.[0] || null)}
+          />
+          <div className="text-[11px] text-slate-400 mt-1">
+            We’ll map <code>SUMMARY</code> → lecture title and <code>DTSTART</code> → P1 date.
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div>
+            <label className="text-xs font-medium text-slate-200">Block</label>
+            <select className="ui-select mt-1 w-full px-3 py-2"
+              value={blockId}
+              onChange={e=> setBlockId(e.target.value)}>
+              {settings.blocks.map(b=> <option key={b.id} value={b.id}>{b.name}</option>)}
+            </select>
+          </div>
+          <div>
+            <label className="text-xs font-medium text-slate-200"># of passes</label>
+            <input type="number" min={1} max={10} className="ui-input mt-1 w-full px-3 py-2 text-center"
+              value={passes}
+              onChange={e=> setPasses(Math.max(1, Math.min(10, Number(e.target.value||6))))}/>
+          </div>
+          <div className="flex items-end">
+            <label className="text-xs flex items-center gap-2">
+              <input type="checkbox" className="accent-slate-700" checked={dedupe} onChange={(e)=> setDedupe(!!e.target.checked)}/>
+              Deduplicate (title + P1 date)
+            </label>
+          </div>
+        </div>
+
+        <div className="text-xs text-slate-300 min-h-[1.5rem]">{status}</div>
+
+        {events.length>0 && (
+          <div className="text-xs text-slate-300 border border-slate-700 rounded-xl p-2 max-h-40 overflow-auto">
+            <div className="mb-1">Sample (first 10):</div>
+            <ul className="list-disc ml-5 space-y-0.5">
+              {events.slice(0,10).map((e,i)=> <li key={i}><span className="text-slate-400">{e.date}</span> — {e.title}</li>)}
+              {events.length>10 && <li>…</li>}
+            </ul>
+          </div>
+        )}
+
+        <div className="flex justify-end gap-2">
+          <ToolbarButton onClick={onClose}>Cancel</ToolbarButton>
+          <ToolbarButton onClick={proceed} primary disabled={!events.length}>Import</ToolbarButton>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+// ---------- Push Pass (days + scope) ----------
+function PushPassModal({open, onClose, onApply}){
+  const [days, setDays] = React.useState(1);
+  const [mode, setMode] = React.useState("one"); // "one" | "all"
+
+  React.useEffect(()=>{ if(open){ setDays(1); setMode("one"); }}, [open]);
+
+  const apply = ()=> {
+    const n = Number(days)||0;
+    if (!n) return onClose?.();
+    onApply?.(n, mode);
+  };
+
+  return (
+    <Modal open={open} onClose={onClose} maxW="max-w-sm">
+      <div className="flex items-center justify-between mb-3">
+        <div className="text-sm font-semibold">Push pass date</div>
+        <button className="text-slate-400" onClick={onClose}>✕</button>
+      </div>
+
+      <div className="space-y-4">
+        <label className="text-xs font-medium text-slate-200 block">
+          Days to push
+          <input
+            type="number"
+            className="ui-input mt-1 w-full px-3 py-2 text-center"
+            value={days}
+            min={-365} max={365}
+            onChange={e=> setDays(e.target.value)}
+          />
+          <div className="text-[11px] text-slate-400 mt-1">Use negative to pull earlier.</div>
+        </label>
+
+        <div className="space-y-2">
+          <label className="text-xs flex items-center gap-2">
+            <input type="radio" name="push_scope" className="accent-slate-700"
+                   checked={mode==="one"} onChange={()=> setMode("one")} />
+            Only this pass
+          </label>
+          <label className="text-xs flex items-center gap-2">
+            <input type="radio" name="push_scope" className="accent-slate-700"
+                   checked={mode==="all"} onChange={()=> setMode("all")} />
+            This pass and following passes
+          </label>
+        </div>
+
+        <div className="flex justify-end gap-2">
+          <ToolbarButton onClick={onClose}>Cancel</ToolbarButton>
+          <ToolbarButton primary onClick={apply}>Apply</ToolbarButton>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+      // ---------- Lecture name cell with link; gear right-aligned inside the column ----------
+      function LectureNameCell({lecture,onEditClick}){
+        const hasLink = !!(lecture.link && String(lecture.link).trim());
+        return (
+          <div className="flex items-center justify-between gap-2 pr-1 w-full">
+            <div className="min-w-0">
+              {hasLink ? (
+                <a href={lecture.link} target="_blank" rel="noopener noreferrer"
+                   className="font-medium text-sky-300 hover:underline decoration-2 underline-offset-4"
+                   title={lecture.link}>{lecture.title}</a>
+              ) : (
+                <span className="font-medium">{lecture.title}</span>
+              )}
+            </div>
+            <button
+              className="btn px-2 py-1 text-[11px] border border-slate-600 bg-slate-800 hover:bg-slate-700 shrink-0"
+              title="Edit name & hyperlink"
+              onClick={onEditClick}
+            >⚙️</button>
+          </div>
+        );
+      }
+
+   
+     // ---------- Edit Lecture (name + link + per-lecture pass strategies) ----------
+function EditLectureDialog({open,lecture,onClose,onSave}){
+  const [title,setTitle]=useState(lecture?.title||"");
+  const [link,setLink]=useState(lecture?.link||"");
+  const [passes,setPasses]=useState(lecture?.passes||6);
+  const [localStrats,setLocalStrats]=useState([]);
+
+  useEffect(()=>{
+    setTitle(lecture?.title||"");
+    setLink(lecture?.link||"");
+    setPasses(lecture?.passes||6);
+    if(lecture){
+      const base = Array.from({length: lecture.passes||6}, (_,i)=>
+        (lecture.passStrategies?.[i]) ??
+        (DEFAULT_SETTINGS.defaultPassStrategies?.[i]) ?? // fallback if settings not yet loaded
+        (DEFAULT_FALLBACKS[i] || "Review")
+      );
+      setLocalStrats(base);
+    } else {
+      setLocalStrats([]);
+    }
+  },[lecture?.id]);
+
+  const setAt=(i,val)=>{
+    setLocalStrats(arr=>{
+      const next=[...arr]; next[i]=val; return next;
+    });
+  };
+
+  const save = ()=>{
+    const trimmed = title.trim();
+    onSave(trimmed, link.trim(), localStrats);
+  };
+
+  return (
+    <Modal open={open} onClose={onClose} maxW="max-w-xl">
+      <div className="flex items-center justify-between mb-3">
+        <div className="text-sm font-semibold">Edit lecture</div>
+        <button className="text-slate-400" onClick={onClose}>✕</button>
+      </div>
+
+      <div className="space-y-4">
+        <div className="grid grid-cols-1 gap-3">
+          <div>
+            <label className="text-xs font-medium text-slate-200">Lecture name</label>
+            <input className="ui-input mt-1 w-full px-3 py-2"
+              value={title} onChange={(e)=> setTitle(e.target.value)} placeholder="e.g., Protein Translation"/>
+          </div>
+          <div>
+<label className="text-xs font-medium text-slate-200">Hyperlink (optional)</label>
+<input className="ui-input mt-1 w-full px-3 py-2"
+  value={link} onChange={(e)=> setLink(e.target.value)} placeholder="https://…"/>
+<div className="text-[11px] text-slate-400 mt-1">If set, the name in Lecture List becomes a hyperlink.</div>
+
+{/* Summary / Slides */}
+<div className="mt-3">
+  <label className="text-xs font-medium text-slate-200">Summary / Slides</label>
+  {lecture?.summaryFile ? (
+    <div className="flex items-center gap-2 mt-1">
+      <a href={lecture.summaryFile.dataUrl} target="_blank" rel="noreferrer"
+         className="text-blue-400 underline" title={lecture.summaryFile.name}>
+        {lecture.summaryFile.name}
+      </a>
+      <label className="btn-sm cursor-pointer">
+        Replace
+        <input type="file" accept=".pdf,.doc,.docx,.ppt,.pptx"
+          className="hidden"
+          onChange={async e=>{
+            const f=e.target.files?.[0]; if(!f) return;
+            const dataUrl=await fileToDataUrl(f);
+            updateLecture(lecture.id, l=>({...l,
+              summaryFile:{name:f.name,type:f.type,dataUrl}
+            }));
+          }}/>
+      </label>
+      <button className="btn-sm" onClick={()=> updateLecture(lecture.id,l=>({...l,summaryFile:null}))}>
+        Remove
+      </button>
+      {lecture?.quiz && (
+        <button className="btn-sm" onClick={()=> setQuizLecture(lecture)}>
+          Go to Quiz
+        </button>
+      )}
+    </div>
+  ) : (
+    <label className="btn-sm cursor-pointer mt-1">
+      Attach File
+      <input type="file" accept=".pdf,.doc,.docx,.ppt,.pptx"
+        className="hidden"
+        onChange={async e=>{
+          const f=e.target.files?.[0]; if(!f) return;
+          const dataUrl=await fileToDataUrl(f);
+          updateLecture(lecture.id, l=>{
+            const tags=new Set(l.tags||[]);
+            tags.add("Has Summary");
+            return {...l,
+              summaryFile:{name:f.name,type:f.type,dataUrl},
+              tags:Array.from(tags)
+            };
+          });
+        }}/>
+    </label>
+  )}
+</div>
+          </div>
+        </div>
+
+        {/* Per-lecture pass strategies */}
+        {!!lecture && (
+          <div className="border border-slate-700 rounded-xl p-3">
+            <div className="text-xs font-semibold text-slate-200 mb-2">
+              Pass strategies for this lecture
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {localStrats.map((val,i)=>(
+                <label key={i} className="text-xs">
+                  <span className="block mb-1 text-slate-300">Pass {i+1}</span>
+                  <select
+                    className="ui-select w-full px-3 py-2"
+                    value={val||""}
+                    onChange={(e)=> setAt(i, e.target.value)}
+                  >
+                    {PASS_OPTIONS.map(opt=>(
+                      <option key={opt} value={opt}>{opt}</option>
+                    ))}
+                  </select>
+                </label>
+              ))}
+            </div>
+            <div className="text-[11px] text-slate-400 mt-2">
+              These override the defaults for this lecture only.
+            </div>
+          </div>
+        )}
+
+        <div className="flex justify-end gap-2">
+          <ToolbarButton onClick={onClose}>Cancel</ToolbarButton>
+          <ToolbarButton primary onClick={save}>Save</ToolbarButton>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+      // ---------- App ----------
+      function SixxApp(){
+        const [tab,setTab]=useState("board"); // board | lectures | overview
+        const [showAdd,setShowAdd]=useState(false);
+        const [filterTag,setFilterTag]=useState("");
+        const [filterBlock,setFilterBlock]=useState("all");
+
+        const [settings,setSettings]=useState(()=>{
+  const s=localStorage.getItem("sixx_settings_v2");
+  let parsed = s? JSON.parse(s) : DEFAULT_SETTINGS;
+  if(!Array.isArray(parsed.blocks)) parsed.blocks=[];
+  if(!Array.isArray(parsed.defaultPassStrategies)) parsed.defaultPassStrategies = DEFAULT_FALLBACKS;
+    // --- MIGRATE pass-defaults if they are the old scheme (P2=Tape) ---
+  try{
+    const OLD_DEFAULTS = ["Notes","Tape","Quiz","Flashcards","Summarize","Review","Review","Review","Review"];
+    const arr = parsed.defaultPassStrategies || [];
+    const looksOld = Array.isArray(arr) && arr.length>=2 &&
+                     arr[0]==="Notes" && arr[1]==="Tape";
+    if(looksOld && parsed.passStrategyVersion !== 2){
+      // user hadn’t customized; move them to the new defaults
+      parsed.defaultPassStrategies = DEFAULT_FALLBACKS.slice();
+      parsed.passStrategyVersion = 2;
+    }
+  }catch{}
+  // ensure pomodoro defaults exist (settings only; state stored here too)
+  const pom = parsed.pomodoro || {};
+  const mergedPom = {
+    ...DEFAULT_POMODORO,
+    ...pom,
+    state: {
+      ...DEFAULT_POMODORO.state,
+      ...(pom.state || {})
+    }
+  };
+  return {
+    ...DEFAULT_SETTINGS,
+    ...parsed,
+    pomodoro: mergedPom
+  };
+});
+// Backfill default for floating timer visibility so it's on by default
+React.useEffect(()=>{
+  setSettings(s => (s && s.showTimerFloating !== undefined) ? s : {...s, showTimerFloating: true});
+}, []);
+        const [lectures,setLectures]=useState(()=>{
+          const l=localStorage.getItem("sixx_lectures_v2");
+          return l? JSON.parse(l) : [];
+        });
+
+        // Quiz state
+        const [quizOpen,setQuizOpen]=useState(false);
+        const [quizLecture,setQuizLecture]=useState(null);
+        const [quizPassIndex,setQuizPassIndex]=useState(null);
+        const [importOpen,setImportOpen]=useState(false);
+        const [importLecture,setImportLecture]=useState(null);
+        
+        // Import Calendar (URL) modal
+const [importCalOpen,setImportCalOpen] = useState(false);
+
+const importLecturesFromEvents = ({events, blockId, passes, dedupe})=>{
+  const existingKey = new Set(
+    (lectures||[]).map(l => `${l.title}__${l.pass1Date}`)
+  );
+  const block = settings.blocks.find(b => b.id===blockId) || settings.blocks[0];
+
+  const toAdd = [];
+  for(const ev of events){
+    const title = ev.title.trim();
+    const p1 = ev.date; // YYYY-MM-DD
+    const key = `${title}__${p1}`;
+    if(dedupe && existingKey.has(key)) continue;
+
+    const seeded = seedPassDates(p1, passes, settings, block);
+    toAdd.push({
+      id: crypto.randomUUID(),
+      title,
+      pass1Date: p1,
+      passes,
+      passDates: seeded,
+      done: Array(passes).fill(false),
+      tags: [],
+      blockId: block?.id || "",
+      passStrategies: undefined, // use defaults
+      link: ""
+    });
+    existingKey.add(key);
+  }
+  if(toAdd.length){
+    setLectures(prev => [...toAdd, ...prev]);
+    setTab("board");
+  }
+};
+// Push Pass modal state/handlers
+const [pushCtx, setPushCtx] = useState(null); // {lectureId, passIndex} | null
+const openPush = (lectureId, passIndex)=> setPushCtx({ lectureId, passIndex });
+const closePush = ()=> setPushCtx(null);
+const applyPush = (days, mode)=>{
+  if (!pushCtx) return;
+  pushPasses(pushCtx.lectureId, pushCtx.passIndex, Number(days)||0, mode);
+  setPushCtx(null);
+};
+
+        // Edit Lecture dialog state
+        const [editLecture,setEditLecture]=useState(null);
+
+        useEffect(()=> localStorage.setItem("sixx_settings_v2", JSON.stringify(settings)),[settings]);
+        useEffect(()=> localStorage.setItem("sixx_lectures_v2", JSON.stringify(lectures)),[lectures]);
+
+        // ensure one block exists
+        useEffect(()=>{
+          if(!settings.blocks.length){
+            const b={id:crypto.randomUUID(), name:"Block 1", start:fmt(today()), end:fmt(addDays(today(),27)), collapsed:false};
+            setSettings(s=>({...s, blocks:[b]}));
+          }
+        },[]);
+
+        // Add lecture form (with advanced strategies)
+        const mkDefaultStrategies = (n)=> Array.from({length:n},(_,i)=> settings.defaultPassStrategies[i] ?? (DEFAULT_FALLBACKS[i]||"Review"));
+        const [form,setForm]=useState({title:"",pass1Date:fmt(today()),passes:6,tags:[],blockId:"", advanced:false, passStrategies: mkDefaultStrategies(6)});
+       useEffect(()=>{
+  setForm(f=>{
+    // Don’t clobber hand-edits while Advanced is on
+    if (f.advanced) return f;
+    return { ...f, passStrategies: mkDefaultStrategies(f.passes) };
+  });
+}, [settings.defaultPassStrategies, form.passes]);
+
+        const addLecture=()=>{
+          if(!form.title || !form.pass1Date || form.passes<1) return;
+          const block = settings.blocks.find(b=> b.id===form.blockId) || settings.blocks[0];
+          const seeded = seedPassDates(form.pass1Date, form.passes, settings, block);
+          const passStrategies = form.advanced ? [...form.passStrategies] : undefined;
+          setLectures(prev=>[
+            { id:crypto.randomUUID(), title:form.title.trim(), pass1Date:form.pass1Date, passes:form.passes, passDates:seeded, done:Array(form.passes).fill(false), tags:form.tags, blockId:block?.id||"", passStrategies,
+link:"",
+summaryFile: null // {name,type,dataUrl}
+},
+...prev
+]);
+          setForm({title:"",pass1Date:fmt(today()),passes:form.passes,tags:[],blockId:block?.id||"",advanced:false, passStrategies: mkDefaultStrategies(form.passes)});
+          setShowAdd(false);
+          setTab("board");
+        };
+        const updateLecture=(id,mutator)=>{
+          setLectures(prev=> prev.map(l=>{
+            if(l.id!==id) return l;
+            const next= typeof mutator==='function'? mutator(l) : {...l, ...(mutator||{})};
+            return next;
+          }));
+        };
+        const deleteLecture=id=> setLectures(prev=> prev.filter(l=> l.id!==id));
+
+        const reanchorToBlockEnd=(l, newBlockId)=>{
+          const b = settings.blocks.find(x=> x.id===newBlockId);
+          if(!b) return l;
+          const passDates=[...l.passDates];
+          if(passDates.length>=2){
+            passDates[passDates.length-1] = fmt(addDays(toDate(b.end), -Math.abs(settings.anchorLastPassDays)));
+          }
+          return {...l, blockId:newBlockId, passDates};
+        };
+
+        // Quiz helpers
+        const attachQuizToLecture = (lecture, quizObj)=>{
+          if(!lecture || !quizObj) return;
+          updateLecture(lecture.id, l=>{
+            const prevAttempts = l.quiz?.attempts || [];
+            return {...l, quiz: { title: quizObj.title||'Quiz', questions: quizObj.questions||[], attempts: prevAttempts }};
+          });
+        };
+        const openAttachQuiz = (lecture)=>{ setImportLecture(lecture); setImportOpen(true); };
+        const handleImportedQuiz = (quizObj)=>{
+          if(importLecture) attachQuizToLecture(importLecture, quizObj);
+          setImportOpen(false); setImportLecture(null);
+        };
+        const startQuiz = (lecture, passIndexToMark)=>{
+          if(!lecture?.quiz){ openAttachQuiz(lecture); return; }
+          setQuizLecture(lecture);
+          setQuizPassIndex(passIndexToMark);
+          setQuizOpen(true);
+        };
+        const finishQuiz = (attempt, passIndexToMark)=>{
+          const l=quizLecture; if(!l){ setQuizOpen(false); return; }
+          updateLecture(l.id, curr=>{
+            const quiz = curr.quiz || {title:'Quiz', questions:[], attempts:[]};
+            const attempts = Array.isArray(quiz.attempts)? [attempt, ...quiz.attempts] : [attempt];
+            if(attempts.length>20) attempts.length=20;
+            const done=[...curr.done];
+            if(typeof passIndexToMark==='number') done[passIndexToMark]=true;
+            return {...curr, done, quiz: {...quiz, attempts}};
+          });
+          if(l?.id) deleteQuizSession(l.id); // extra guard; modal also clears
+          setQuizOpen(false);
+          setQuizLecture(null);
+          setQuizPassIndex(null);
+        };
+        const exportAllQuizzes = ()=>{
+          const out = lectures.filter(l=> l.quiz && Array.isArray(l.quiz.questions) && l.quiz.questions.length)
+            .map(l=> ({ lectureId:l.id, title:l.quiz.title, questions:l.quiz.questions, attempts:l.quiz.attempts||[] }));
+          const payload = { version:1, generated_at:new Date().toISOString(), quizzes: out };
+          downloadText('sixx_quizzes.json', JSON.stringify(payload,null,2));
+        };
+
+        // derived (due)
+ // derived (due) — mutually-exclusive buckets
+const withDue = useMemo(()=>{
+  return lectures.map(l=>{
+    const st = computeDueStatus(l.passDates, l.done, settings.autoRoll);
+    return {
+      ...l,
+      ...st,
+      nextDateStr: fmt(st.nextDate)
+    };
+  });
+}, [lectures, settings.autoRoll]);
+
+const filtered = useMemo(()=>{
+  let arr = [...withDue];
+  if (filterTag)   arr = arr.filter(l=> (l.tags||[]).includes(filterTag));
+  if (filterBlock!=="all") arr = arr.filter(l=> (l.blockId||"")===filterBlock);
+  return arr;
+}, [withDue, filterTag, filterBlock]);
+
+const todays   = filtered.filter(x=> x.bucket === 'today');
+const upcoming = filtered.filter(x=> x.bucket === 'tomorrow');
+const overdue  = filtered.filter(x=> x.bucket === 'overdue');
+
+        // items per block
+        const itemsByBlockId = useMemo(()=>{
+          const map={};
+          settings.blocks.forEach(b=> map[b.id]={});
+          filtered.forEach(l=>{
+            const bId=l.blockId || (settings.blocks[0]?.id||"");
+            const b=settings.blocks.find(x=> x.id===bId);
+            if(!b) return;
+            const s=toDate(b.start), e=toDate(b.end);
+            l.passDates.forEach((d,idx)=>{
+              if(!d) return;
+              const dd=toDate(d);
+              if(dd>=s && dd<=e){
+                (map[bId][d] ||= []).push({ id:l.id, passIndex:idx, title:l.title, pass:idx+1, done:!!l.done[idx], tags:l.tags||[] });
+              }
+            });
+          });
+          Object.values(map).forEach(dayMap=>{
+            Object.keys(dayMap).forEach(k=>{
+              dayMap[k].sort((a,b)=> a.pass===b.pass ? a.title.localeCompare(b.title) : a.pass-b.pass);
+            });
+          });
+          return map;
+        },[filtered,settings.blocks]);
+
+        const strategyFor = (lectureId, passIdx)=>{
+          const l = lectures.find(x=> x.id===lectureId);
+          return passLabel(l, settings, passIdx);
+        };
+
+        // mutations for board/list
+        const movePassToDate=(lectureId, passIndex, targetDate)=>{
+          const dateStr=fmt(targetDate);
+          const l=lectures.find(x=> x.id===lectureId); if(!l) return;
+          updateLecture(l.id, cur=>{
+            const passDates=[...cur.passDates]; passDates[passIndex]=dateStr;
+            return {...cur, passDates, pass1Date: passIndex===0? dateStr : cur.pass1Date};
+          });
+        };
+        const setPassDate=(lecture,passIndex,dateStr)=>{
+          updateLecture(lecture.id, l=>{
+            const passDates=[...l.passDates]; passDates[passIndex]=dateStr||"";
+            return {...l, passDates, pass1Date: passIndex===0? (dateStr||"") : l.pass1Date};
+          });
+        };
+      // --- fixed helpers: setPassDone + reschedule + pushPasses ---
+const setPassDone=(lecture,passIndex,val)=>{
+  updateLecture(lecture.id, l=>{
+    const done=[...l.done];
+    done[passIndex]=!!val;
+    return {...l, done};
+  });
+};
+
+const reschedule=(lecture,delta)=>{
+  if(!lecture.nextDate||!lecture.nextPass) return;
+  const idx=lecture.nextPass-1;
+  const newDate=fmt(addDays(lecture.nextDate,delta));
+  setPassDate(lecture,idx,newDate);
+};
+
+const pushPasses=(lectureId,startPassIndex,days,mode="one")=>{
+  if(!days || Number.isNaN(days)) return;
+  updateLecture(lectureId, l=>{
+    const passDates=[...l.passDates];
+    if(mode==="one"){
+      const d=toDate(passDates[startPassIndex]);
+      if(d) passDates[startPassIndex]=fmt(addDays(d,days));
+    } else {
+      for(let i=startPassIndex;i<passDates.length;i++){
+        const d=toDate(passDates[i]);
+        if(d) passDates[i]=fmt(addDays(d,days));
+      }
+    }
+    return {...l, passDates, pass1Date: startPassIndex===0? passDates[0] : l.pass1Date};
+  });
+};
+
+        // ---- Tabs
+        const BoardTab=()=>(
+          <>
+            <section className="grid xl:grid-cols-3 gap-4 mt-2">
+              <Card className="p-4">
+                <SectionTitle>Today’s To‑Do</SectionTitle>
+                {todays.length===0 ? <div className="text-sm text-slate-400 dk-muted">Nothing due today</div> : (
+                  <ul className="space-y-2">
+                    {todays.map(l=>{
+                      const pIdx = (l.nextPass??1)-1;
+                      const label = passLabel(l, settings, pIdx);
+                      const quiz = isQuizLabel(label);
+                      return (
+                        <li key={l.id} className="flex items-center justify-between text-sm">
+                          <div>
+                            <InlineTitle lecture={l} onSave={(title)=> updateLecture(l.id,{...l,title})}/>
+                            <div className="text-[11px] text-slate-200">Pass {l.nextPass} • {label} • {l.nextDateStr}</div>
+                            <TagChips tags={l.tags||[]} settings={settings} onChange={(tags)=> updateLecture(l.id,{...l,tags})}/>
+                          </div>
+                          <div className="flex gap-2">
+  {quiz ? (
+    <ToolbarButton onClick={()=> startQuiz(l, pIdx)} primary>
+      {l.quiz ? (hasQuizSession(l.id) ? 'Continue Quiz' : 'Take Quiz') : 'Attach Quiz'}
+    </ToolbarButton>
+  ) : passLabel(l, settings, pIdx) === "Summarize" ? (
+    l.summaryFile ? (
+      // View only on the board (no Replace here)
+      <a
+        href={l.summaryFile.dataUrl}
+        target="_blank"
+        rel="noreferrer"
+        className={clsx(
+          "btn px-3 py-2 text-sm transition-all border",
+          "bg-slate-800 text-slate-100 border-slate-600 hover:bg-slate-700"
+        )}
+        title={l.summaryFile.name}
+      >
+        View Summary
+      </a>
+    ) : (
+      // Styled button; auto-completes the pass after upload
+      <label
+        className={clsx(
+          "btn px-3 py-2 text-sm transition-all border cursor-pointer",
+          "bg-slate-50 text-slate-900 border-slate-200 hover:bg-white"
+        )}
+        title="Attach summary/slides"
+      >
+        Attach Summary
+        <input
+          type="file"
+          accept=".pdf,doc,docx,ppt,pptx"
+          className="hidden"
+          onChange={async e=>{
+            const f=e.target.files?.[0]; if(!f) return;
+            const dataUrl=await fileToDataUrl(f);
+            updateLecture(l.id, curr=>{
+              const tags=new Set(curr.tags||[]); tags.add("Has Summary");
+              return {...curr, summaryFile:{name:f.name,type:f.type,dataUrl}, tags:[...tags]};
+            });
+            // ✅ Immediately mark this pass done so it leaves To-Do and checks off in Lecture List
+            setPassDone(l, pIdx, true);
+          }}
+        />
+      </label>
+    )
+  ) : (
+    <ToolbarButton onClick={()=> setPassDone(l,pIdx,true)} primary>Mark done</ToolbarButton>
+  )}
+
+ <ToolbarButton onClick={()=> reschedule(l,1)}>+1 day</ToolbarButton>
+<ToolbarButton
+  onClick={()=> openPush(l.id, pIdx)}
+>
+  Push all
+</ToolbarButton>
+</div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </Card>
+
+              <Card className="p-4">
+                <SectionTitle>Due Tomorrow</SectionTitle>
+                {upcoming.length===0 ? <div className="text-sm text-slate-400 dk-muted">Nothing due tomorrow</div> : (
+                  <ul className="space-y-2">
+                    {upcoming.map(l=>(
+                      <li key={l.id} className="flex items-center justify-between text-sm">
+                        <div>
+                          <InlineTitle lecture={l} onSave={(title)=> updateLecture(l.id,{...l,title})}/>
+                          <div className="text-[11px] text-blue-300">Pass {l.nextPass} • {passLabel(l, settings, l.nextPass-1)} • {l.nextDateStr}</div>
+                          <TagChips tags={l.tags||[]} settings={settings} onChange={(tags)=> updateLecture(l.id,{...l,tags})}/>
+                        </div>
+                        <div className="flex gap-2">
+                          <ToolbarButton onClick={()=> reschedule(l,1)}>Push 1 day</ToolbarButton>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </Card>
+
+              <Card className="p-4">
+                <SectionTitle>Overdue</SectionTitle>
+                {overdue.length===0 ? <div className="text-sm text-slate-400 dk-muted">None overdue 🎉</div> : (
+                  <ul className="space-y-2">
+                    {overdue.map(l=>{
+                      const pIdx = (l.nextPass??1)-1;
+                      const lbl = l.nextPass? passLabel(l, settings, pIdx) : null;
+                      const quiz = l.nextPass && isQuizLabel(lbl);
+                      return (
+                        <li key={l.id} className="flex items-center justify-between text-sm">
+                          <div>
+                            <InlineTitle lecture={l} onSave={(title)=> updateLecture(l.id,{...l,title})}/>
+                            <div className="text-[11px] text-rose-300">Pass {l.nextPass||'—'} • {lbl||"—"} • was due {l.nextDateStr}</div>
+                            <TagChips tags={l.tags||[]} settings={settings} onChange={(tags)=> updateLecture(l.id,{...l,tags})}/>
+                          </div>
+<div className="flex gap-2">
+  {quiz ? (
+    <ToolbarButton onClick={()=> startQuiz(l, pIdx)} primary>
+      {l.quiz ? (hasQuizSession(l.id) ? 'Continue Quiz' : 'Take Quiz') : 'Attach Quiz'}
+    </ToolbarButton>
+  ) : passLabel(l, settings, pIdx) === "Summarize" ? (
+    l.summaryFile ? (
+      // View only on the board (no Replace here)
+      <a
+        href={l.summaryFile.dataUrl}
+        target="_blank"
+        rel="noreferrer"
+        className={clsx(
+          "btn px-3 py-2 text-sm transition-all border",
+          "bg-slate-800 text-slate-100 border-slate-600 hover:bg-slate-700"
+        )}
+        title={l.summaryFile.name}
+      >
+        View Summary
+      </a>
+    ) : (
+      // Styled button; auto-completes the pass after upload
+      <label
+        className={clsx(
+          "btn px-3 py-2 text-sm transition-all border cursor-pointer",
+          "bg-slate-50 text-slate-900 border-slate-200 hover:bg-white"
+        )}
+        title="Attach summary/slides"
+      >
+        Attach Summary
+        <input
+          type="file"
+          accept=".pdf,.doc,.docx,.ppt,.pptx"
+          className="hidden"
+          onChange={async e=>{
+            const f=e.target.files?.[0]; if(!f) return;
+            const dataUrl=await fileToDataUrl(f);
+            updateLecture(l.id, curr=>{
+              const tags=new Set(curr.tags||[]); tags.add("Has Summary");
+              return {...curr, summaryFile:{name:f.name,type:f.type,dataUrl}, tags:[...tags]};
+            });
+            // ✅ Immediately mark this pass done so it leaves To-Do and checks off in Lecture List
+            setPassDone(l, pIdx, true);
+          }}
+        />
+      </label>
+    )
+  ) : (
+    <ToolbarButton onClick={()=> setPassDone(l,pIdx,true)} primary>Mark done</ToolbarButton>
+  )}
+
+  <ToolbarButton onClick={()=> reschedule(l,1)}>+1 day</ToolbarButton>
+ <ToolbarButton
+  onClick={()=> openPush(l.id, pIdx)}
+>
+    Push all
+  </ToolbarButton>
+</div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </Card>
+            </section>
+
+            {/* Per‑block sections */}
+            <section className="grid grid-cols-1 gap-4 mt-4">
+              {settings.blocks.map(b=>{
+                const dayMap = itemsByBlockId[b.id] || {};
+                const [open,setOpen]=useState(!b.collapsed);
+                const toggle=()=> {
+                  setOpen(o=>!o);
+                  setSettings(s=> ({...s, blocks: s.blocks.map(x=> x.id===b.id? {...x, collapsed: open}: x)}));
+                };
+                return (
+                  <Card key={b.id}>
+                    <div className="flex items-center justify-between p-3 border-b border-slate-800">
+                      <div className="text-sm font-semibold">
+                        <span className="text-slate-100">{b.name}</span>
+                        <span className="ml-2 text-xs text-slate-300">({b.start} → {b.end})</span>
+                      </div>
+                      <button className="btn text-xs px-2 py-1 rounded-lg border border-slate-600 hover:bg-slate-700 transition" onClick={toggle}>{open?"Minimize":"Expand"}</button>
+                    </div>
+                    {open && (
+                      <div className="p-3 space-y-3">
+                        <div className="text-xs font-semibold text-slate-200">Block Board</div>
+                        <BlockBoard itemsByDate={dayMap} startDate={b.start} endDate={b.end} onMovePass={movePassToDate} density={settings.density} strategyFor={strategyFor}/>
+                        <div className="text-xs font-semibold text-slate-200 mt-3">Block Timeline — {b.name}</div>
+                        <BlockTimeline itemsByDate={dayMap} startDate={b.start} endDate={b.end}/>
+                      </div>
+                    )}
+                  </Card>
+                );
+              })}
+            </section>
+          </>
+        );
+
+       function LecturesTab({onOpenEdit}){
+  const [search,setSearch]=useState("");
+  const [sortBy,setSortBy]=useState(()=>{
+    try { return JSON.parse(localStorage.getItem("sixx_lectures_sort_v1")) || {key:"nextDate",dir:"asc"}; }
+    catch { return {key:"nextDate",dir:"asc"}; }
+  });
+  useEffect(()=>{ try{ localStorage.setItem("sixx_lectures_sort_v1", JSON.stringify(sortBy)); }catch{} },[sortBy]);
+
+  const scrollRef = useRef(null);
+
+  // --- Summary preview modal state ---
+  const [summaryOpen, setSummaryOpen] = useState(false);
+  const [summarySrc, setSummarySrc]   = useState("");
+  const openSummary = (file) => {
+    setSummarySrc(file?.dataUrl || "");
+    setSummaryOpen(true);
+  };
+
+  // restore last scroll
+  useEffect(()=>{
+    const el = scrollRef.current;
+    if(!el) return;
+    try {
+      const saved = JSON.parse(localStorage.getItem("sixx_lectures_scroll")||"null");
+      if(saved && typeof saved.scrollTop==="number" && typeof saved.scrollLeft==="number"){
+        el.scrollTop = saved.scrollTop;
+        el.scrollLeft = saved.scrollLeft;
+      }
+    } catch {}
+  },[]);
+
+  // save on scroll (throttled-ish)
+  useEffect(()=>{
+    const el = scrollRef.current; if(!el) return;
+    let t = 0;
+    const onScroll = ()=>{
+      const now = Date.now();
+      if(now - t < 100) return;
+      t = now;
+      try {
+        localStorage.setItem("sixx_lectures_scroll", JSON.stringify({scrollTop: el.scrollTop, scrollLeft: el.scrollLeft}));
+      } catch {}
+    };
+    el.addEventListener('scroll', onScroll, {passive:true});
+    return ()=> el.removeEventListener('scroll', onScroll);
+  },[]);
+
+// restore last scroll
+useEffect(()=>{
+  const el = scrollRef.current;
+  if(!el) return;
+  try {
+    const saved = JSON.parse(localStorage.getItem("sixx_lectures_scroll")||"null");
+    if(saved && typeof saved.scrollTop==="number" && typeof saved.scrollLeft==="number"){
+      el.scrollTop = saved.scrollTop;
+      el.scrollLeft = saved.scrollLeft;
+    }
+  } catch {}
+},[]);
+
+// save on scroll (throttled-ish)
+useEffect(()=>{
+  const el = scrollRef.current; if(!el) return;
+  let t = 0;
+  const onScroll = ()=>{
+    const now = Date.now();
+    if(now - t < 100) return;
+    t = now;
+    try {
+      localStorage.setItem("sixx_lectures_scroll", JSON.stringify({scrollTop: el.scrollTop, scrollLeft: el.scrollLeft}));
+    } catch {}
+  };
+  el.addEventListener('scroll', onScroll, {passive:true});
+  return ()=> el.removeEventListener('scroll', onScroll);
+},[]);
+          // ---- sorting helpers (add inside LecturesTab, above return)
+const setSort = (key) =>
+  setSortBy(prev => prev.key === key ? { key, dir: (prev.dir === 'asc' ? 'desc' : 'asc') } : { key, dir: 'asc' });
+
+const SortTh = ({ label, k, className = "" }) => {
+  const isActive = sortBy.key === k;
+  const arrow = isActive ? (sortBy.dir === 'asc' ? '▲' : '▼') : '↕';
+  return (
+    <th className={clsx("py-2 px-2 th-muted", className)}>
+      <button
+        onClick={() => setSort(k)}
+        className="flex items-center gap-1 hover:underline decoration-2 underline-offset-4 cursor-pointer"
+        title={`Sort by ${label}`}
+      >
+        <span>{label}</span>
+        <span className="text-[10px] text-slate-400">{arrow}</span>
+      </button>
+    </th>
+  );
+};
+          const MAX_PASS_COLS=Math.max(8, ...filtered.map(l=> l.passes||0));
+          const listData=useMemo(()=>{
+            let arr=[...filtered].filter(l=> l.title.toLowerCase().includes(search.toLowerCase()));
+            const key=sortBy.key; const dir=sortBy.dir==='asc'?1:-1;
+            arr.sort((a,b)=>{
+              const val=(k,v)=>{
+                if(k==='title') return v.title.toLowerCase();
+                if(k==='block') return (v.blockId||"");
+                if(k==='pass1') return v.pass1Date||"";
+                if(k==='passes') return v.passes||0;
+                if(k==='nextDate') return v.nextDate? v.nextDate.getTime():Infinity;
+                if(k==='status'){ const s=v.overdueAny?0: v.dueToday?1: v.dueTomorrow?2:3; return s; }
+                return 0;
+              };
+              const av=val(key,a), bv=val(key,b);
+              if(av<bv) return -1*dir; if(av>bv) return 1*dir; return 0;
+            });
+            return arr;
+          },[filtered,search,sortBy]);
+
+          const cols=Array.from({length:MAX_PASS_COLS},(_,i)=>i);
+
+          return (
+            <Card className="p-4">
+              <div className="flex items-center justify-between mb-3">
+                <div className="flex items-center gap-2">
+                  <input className="ui-input px-3 py-2 w-64" placeholder="Search lectures" value={search} onChange={(e)=>setSearch(e.target.value)}/>
+                  <select className="ui-select px-3 py-2" value={filterTag} onChange={(e)=> setFilterTag(e.target.value)}>
+                    <option value="">All tags</option>
+                    {settings.tags.map(t=> <option key={t.id} value={t.id}>{t.label}</option>)}
+                  </select>
+                  <select className="ui-select px-3 py-2" value={filterBlock} onChange={(e)=> setFilterBlock(e.target.value)}>
+                    <option value="all">All blocks</option>
+                    {settings.blocks.map(b=> <option key={b.id} value={b.id}>{b.name}</option>)}
+                  </select>
+                </div>
+                <div className="flex items-center gap-2">
+                  <ToolbarButton onClick={exportAllQuizzes}>Export Quizzes</ToolbarButton>
+                  <ToolbarButton onClick={()=> setShowAdd(true)} primary>Add Lecture</ToolbarButton>
+                </div>
+              </div>
+
+<div ref={scrollRef} className="overflow-auto max-h-[80vh] min-h-[70vh] rounded-xl border border-slate-800">
+<table className="w-full text-[13px] table-hover">
+    ...
+                 <thead className="sticky top-0 bg-slate-900/95 backdrop-blur z-10">
+  <tr className="text-left select-none">
+    <SortTh label="Lecture" k="title" />
+    <SortTh label="Block" k="block" />
+    <SortTh label="P1" k="pass1" />
+    <SortTh label="# Passes" k="passes" />
+    <th className="py-2 px-2 th-muted">Tags</th>
+    <SortTh label="Next due" k="nextDate" />
+    <SortTh label="Status" k="status" />
+    {cols.map(i=> <th key={i} className="py-2 px-2 text-center whitespace-nowrap th-muted">P{i+1}</th>)}
+    <th className="py-2 px-2 th-muted"></th>
+  </tr>
+</thead>
+                  <tbody className="[&>tr:nth-child(odd)]:bg-slate-900/25">
+                    {listData.map((l,rowIdx)=>(
+                      <tr key={l.id} className="border-t border-slate-800 align-top transition-colors">
+                        <td className="py-2 pr-3 min-w-[260px]">
+                          {/* Gear is now right-aligned within this column for every row */}
+                          <LectureNameCell lecture={l} onEditClick={()=> onOpenEdit(l)}/>
+                        </td>
+                        <td className="px-2 py-2">
+                          <select className="ui-select px-2 py-1 text-xs"
+                            value={l.blockId||""}
+                            onChange={(e)=> updateLecture(l.id, curr=> reanchorToBlockEnd(curr, e.target.value))}>
+                            {settings.blocks.map(b=> <option key={b.id} value={b.id}>{b.name}</option>)}
+                          </select>
+                        </td>
+                        <td className="px-2 py-2 whitespace-nowrap">{l.pass1Date}</td>
+                        <td className="px-2 py-2">{l.passes}</td>
+                        <td className="px-2 py-2"><TagChips tags={l.tags||[]} settings={settings} onChange={(tags)=> updateLecture(l.id,{...l,tags})}/></td>
+                        <td className="px-2 py-2 whitespace-nowrap">{l.nextDateStr||"—"}</td>
+                        <td className="px-2 py-2">
+                          {l.overdueAny ? <span className="text-xs px-2 py-0.5 rounded-full bg-rose-300/20 text-rose-300 border border-rose-900/30">Overdue</span>
+                            : l.dueToday ? <span className="text-xs px-2 py-0.5 rounded-full bg-yellow-300/20 text-yellow-300 border border-yellow-900/30">Due today</span>
+                            : l.dueTomorrow ? <span className="text-xs px-2 py-0.5 rounded-full bg-blue-300/20 text-blue-300 border border-blue-900/30">Due tomorrow</span>
+                            : <span className="text-xs px-2 py-0.5 rounded-full bg-slate-800 text-slate-200 border border-slate-600">Scheduled</span>}
+                        </td>
+                       {cols.map(i=> <PassCell key={i} lecture={l} i={i}/>)}
+<td className="px-2 py-2 align-top w-[340px]">
+  {/* Actions: top row = two buttons side-by-side; bottom row = single replace control */}
+  <div className="flex flex-col items-end gap-1">
+    {/* Row 1: main actions */}
+    <div className="flex gap-2">
+      {/* QUIZ button: if quiz attached -> Take/Resume, else Attach */}
+      {l.quiz ? (
+        <button
+          onClick={()=> startQuiz(l, /* pass index chosen in quiz modal */ 0)}
+          className="px-2 py-1 rounded-md text-[11px] border border-slate-700 bg-slate-800 hover:bg-slate-700 whitespace-nowrap"
+          title="Open quiz"
+        >
+          {hasQuizSession(l.id) ? 'Resume Quiz' : 'Take Quiz'}
+        </button>
+      ) : (
+        <button
+          onClick={()=> openAttachQuiz(l)}
+          className="px-2 py-1 rounded-md text-[11px] border border-slate-700 bg-slate-800 hover:bg-slate-700 whitespace-nowrap"
+          title="Attach a quiz file"
+        >
+          Attach Quiz
+        </button>
+      )}
+
+      {/* SUMMARY button: if summary attached -> Open, else Attach */}
+      {l.summaryFile ? (
+        <button
+          onClick={()=> { setSummarySrc(l.summaryFile.dataUrl); setSummaryOpen(true); }}
+          className="px-2 py-1 rounded-md text-[11px] border border-slate-700 bg-slate-800 hover:bg-slate-700 whitespace-nowrap"
+          title={l.summaryFile.name}
+        >
+          Open Summary
+        </button>
+      ) : (
+        <label
+          className="px-2 py-1 rounded-md text-[11px] border border-slate-700 bg-slate-800 hover:bg-slate-700 cursor-pointer whitespace-nowrap"
+          title="Attach summary/slides file"
+        >
+          Attach Summary
+          <input
+            type="file"
+            accept=".pdf,.doc,.docx,.ppt,.pptx,application/pdf"
+            className="hidden"
+            onChange={async e=>{
+              const f = e.target.files?.[0]; if(!f) return;
+              const dataUrl = await fileToDataUrl(f);
+              updateLecture(l.id, curr => ({
+                ...curr,
+                summaryFile: { name: f.name, type: f.type, dataUrl }
+              }));
+            }}
+          />
+        </label>
+      )}
+    </div>
+
+  {/* Row 2: Replace (left) + Delete (right) on one line */}
+<div className="flex items-center justify-end gap-2 w-full mt-1">
+  {/* Replace menu (left) — only show if attachments exist */}
+  {(l.quiz || l.summaryFile) && (
+    <details className="relative">
+      <summary
+        className="list-none inline-flex items-center justify-center w-7 h-7 rounded-md border border-slate-700 bg-slate-800 hover:bg-slate-700 text-sm cursor-pointer"
+        title="Replace attached files"
+        aria-label="Replace attached files"
+      >
+        🔁
+      </summary>
+      <div className="absolute left-0 mt-1 w-40 p-1 rounded-lg border border-slate-700 bg-slate-900 shadow">
+        <div className="flex flex-col text-[12px]">
+          {l.quiz && (
+            <button
+              className="text-left px-2 py-1 rounded hover:bg-slate-800"
+              onClick={(e)=>{ e.preventDefault(); openAttachQuiz(l); }}
+              title="Replace quiz file"
+            >
+              Replace quiz…
+            </button>
+          )}
+          {l.summaryFile && (
+            <label
+              className="text-left px-2 py-1 rounded hover:bg-slate-800 cursor-pointer"
+              title="Replace summary/slides file"
+            >
+              Replace summary…
+              <input
+                type="file"
+                accept=".pdf,.doc,.docx,.ppt,.pptx,application/pdf"
+                className="hidden"
+                onChange={async e=>{
+                  const f = e.target.files?.[0]; if(!f) return;
+                  const dataUrl = await fileToDataUrl(f);
+                  updateLecture(l.id, curr => ({
+                    ...curr,
+                    summaryFile: { name: f.name, type: f.type, dataUrl }
+                  }));
+                }}
+              />
+            </label>
+          )}
+        </div>
+      </div>
+    </details>
+  )}
+
+  {/* Delete (right) — always visible */}
+  <button
+    onClick={()=>{
+      if (confirm("Delete this lecture and all its passes/attachments? This cannot be undone.")) {
+        deleteLecture(l.id);
+      }
+    }}
+    className="inline-flex items-center justify-center w-7 h-7 rounded-md border border-rose-600 text-rose-300 hover:bg-rose-900/20 active:bg-rose-900/30"
+    title="Delete lecture"
+    aria-label="Delete lecture"
+  >
+    🗑️
+  </button>
+</div>
+
+  </div>
+</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                {/* Summary Preview Modal */}
+<Modal open={summaryOpen} onClose={()=> setSummaryOpen(false)} maxW="max-w-5xl">
+  <div className="flex items-center justify-between mb-2">
+    <div className="text-sm font-semibold">Summary preview</div>
+    <button className="text-slate-400" onClick={()=> setSummaryOpen(false)}>✕</button>
+  </div>
+
+  {summarySrc ? (
+  <iframe
+    src={summarySrc}
+    title="Summary preview"
+    className="w-full h-[78vh] rounded-xl border border-slate-800"
+  />
+) : (
+  <div className="text-sm text-slate-300">No file.</div>
+)}
+
+  <div className="mt-2 text-xs">
+    <a className="text-sky-300 hover:underline" href={summarySrc} download>Download</a>
+  </div>
+</Modal>
+              </div>
+            </Card>
+          );
+        }
+
+        const OverviewTab=()=>(
+          <section className="grid grid-cols-1 gap-4">
+            {settings.blocks.map(b=>{
+              const dayMap=itemsByBlockId[b.id]||{};
+              const [open,setOpen]=useState(false); // collapsed by default
+              return (
+                <Card key={b.id}>
+                  <div className="flex items-center justify-between p-3 border-b border-slate-800">
+                    <div className="text-sm font-semibold">
+                      <span className="text-slate-100">{b.name}</span>
+                      <span className="ml-2 text-xs text-slate-300">({b.start} → {b.end})</span>
+                    </div>
+                    <button className="btn text-xs px-2 py-1 rounded-lg border border-slate-600 hover:bg-slate-700 transition" onClick={()=> setOpen(o=>!o)}>{open?"Hide calendar":"Expand calendar"}</button>
+                  </div>
+                  {open && <div className="p-3"><BlockCalendar itemsByDate={dayMap} startDate={b.start} endDate={b.end}/></div>}
+                </Card>
+              );
+            })}
+          </section>
+        );
+
+// ---------- Reusable table bits ----------
+const PassCell=({lecture,i})=>{
+  const has=i<lecture.passes; const passNum=i+1;
+  if(!has) return <td className="px-2 py-2 text-center text-slate-500">—</td>;
+
+  const dateStr=lecture.passDates[i]||"";
+  const done=!!lecture.done[i];
+  const label = passLabel(lecture, settings, i);
+  const isQuiz = isQuizLabel(label);
+
+  const onDateChange=e=> setPassDate(lecture,i,e.target.value);
+  const onToggle=e=> setPassDone(lecture,i,e.target.checked);
+
+  const latest = lecture.quiz?.attempts?.[0];
+  const sessionActive = hasQuizSession(lecture.id);
+
+  return (
+    <td className="px-2 py-2 align-top">
+      <div className="flex items-center gap-2 mb-1">
+        {!isQuiz ? (
+          <>
+            <input
+              type="checkbox"
+              className="accent-slate-700"
+              checked={done}
+              onChange={onToggle}
+              title={`Mark P${passNum} done`}
+            />
+          <button
+  onClick={()=> openPush(lecture.id, i)}
+  title="Push this/remaining passes"
+  className="btn text-[11px] px-2 py-0.5 rounded-lg border border-slate-600 hover:bg-slate-700"
+>
+  Push
+</button>
+          </>
+        ) : (
+          <>
+            {done ? (
+              <>
+                <span className="text-[11px] px-2 py-0.5 rounded-full bg-emerald-300/20 text-emerald-300 border border-emerald-900/30">
+                  Done{latest? ` • ${latest.score}/${latest.total}`:''}
+                </span>
+                <button
+                  className="btn text-[11px] px-2 py-0.5 rounded-lg border border-slate-600 hover:bg-slate-700"
+                  onClick={()=> startQuiz(lecture, i)}
+                >
+                  {sessionActive ? 'Resume Quiz' : 'Retake'}
+                </button>
+                {/* NEW: Push also for quiz cells */}
+                <button
+                  className="btn text-[11px] px-2 py-0.5 rounded-lg border border-slate-600 hover:bg-slate-700"
+                  onClick={openPush}
+                  title="Push this/remaining passes"
+                >
+                  Push
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  className="btn text-[11px] px-2 py-0.5 rounded-lg border border-slate-600 hover:bg-slate-700"
+                  onClick={()=> startQuiz(lecture, i)}
+                >
+                  {lecture.quiz ? (sessionActive ? 'Continue Quiz' : 'Take Quiz') : 'Attach Quiz'}
+                </button>
+                {/* NEW: Push also for quiz cells (not done) */}
+                <button
+                  className="btn text-[11px] px-2 py-0.5 rounded-lg border border-slate-600 hover:bg-slate-700"
+                  onClick={openPush}
+                  title="Push this/remaining passes"
+                >
+                  Push
+                </button>
+              </>
+            )}
+          </>
+        )}
+      </div>
+
+      <input
+        type="date"
+        className="ui-input mt-1 w-[9.5rem] px-2 py-1 text-[12px]"
+        value={dateStr}
+        onChange={onDateChange}
+      />
+      <div className="text-[10px] text-slate-300 mt-0.5">
+        P{passNum} • {label}
+      </div>
+
+      {isQuiz && Array.isArray(lecture.quiz?.attempts) && lecture.quiz.attempts.length>0 && (
+        <details className="mt-1 text-[10px]">
+          <summary className="cursor-pointer text-slate-400">Attempts</summary>
+          <ul className="mt-1 space-y-0.5 text-slate-300">
+            {lecture.quiz.attempts.slice(0,5).map((a,idx)=>(
+              <li key={idx}>{new Date(a.ts).toLocaleDateString()} — {a.score}/{a.total} ({a.duration_sec}s)</li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </td>
+  );
+};
+
+        // ---------- Render ----------
+        return (
+          <div className="min-h-screen">
+            <div className="max-w-7xl mx-auto p-6 space-y-6">
+              {/* Top Nav */}
+              <div className="sticky top-0 z-10 -mx-2 px-2 py-2 backdrop-blur bg-slate-950/90 rounded-2xl border border-slate-800 shadow-sm">
+                <nav className="max-w-7xl mx-auto flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <button onClick={()=> setTab("board")} className={clsx("btn px-3 py-2 transition", tab==="board"?"bg-slate-50 text-slate-900 border-slate-200":"bg-slate-800 text-slate-100 border border-slate-600 hover:bg-slate-700")}>Block Board</button>
+                    <button onClick={()=> setTab("lectures")} className={clsx("btn px-3 py-2 transition", tab==="lectures"?"bg-slate-50 text-slate-900 border-slate-200":"bg-slate-800 text-slate-100 border border-slate-600 hover:bg-slate-700")}>Lecture List</button>
+                    <button onClick={()=> setTab("overview")} className={clsx("btn px-3 py-2 transition", tab==="overview"?"bg-slate-50 text-slate-900 border-slate-200":"bg-slate-800 text-slate-100 border border-slate-600 hover:bg-slate-700")}>Block Calendar</button>
+                  </div>
+<div className="flex items-center gap-2">
+  {/* Toggle Floating Timer — plain icon (no box) */}
+  <button
+    onClick={()=> setSettings(s => ({
+      ...s,
+      pomodoro: { ...(s.pomodoro || DEFAULT_POMODORO),
+        floatingVisible: !((s.pomodoro?.floatingVisible) ?? true)
+      }
+    }))}
+    className="px-1 py-1 text-base sm:text-lg text-slate-300 hover:text-slate-100 transition"
+    title="Show/Hide Timer"
+    aria-label="Show/Hide Timer"
+  >
+    🕒
+  </button>
+
+  {/* Add Lecture: white plus */}
+  <ToolbarButton
+    onClick={()=> setShowAdd(true)}
+    primary
+    title="Add Lecture"
+  >
+    <span className="text-lg leading-none">＋</span>
+  </ToolbarButton>
+
+  {/* Import Calendar moved into Settings; remove it here */}
+
+  <ToolbarButton onClick={()=> setSettings(s=> ({...s, __open:true}))}>
+    Settings
+  </ToolbarButton>
+</div>
+                </nav>
+              </div>
+
+              {tab==="board"? <BoardTab/> : tab==="lectures"? <LecturesTab onOpenEdit={setEditLecture}/> : <OverviewTab/>}
+
+              {/* Add Lecture modal */}
+              <Modal open={showAdd} onClose={()=> setShowAdd(false)}>
+                <div className="flex items-center justify-between mb-3">
+                  <div className="text-sm font-semibold">Add lecture</div>
+                  <button className="text-slate-400" onClick={()=> setShowAdd(false)}>✕</button>
+                </div>
+                <div className="grid grid-cols-1 gap-3">
+                  <div>
+                    <label className="text-xs font-medium text-slate-200">Lecture name</label>
+                    <input className="ui-input mt-1 w-full px-3 py-2" placeholder="e.g., Protein Translation"
+                      value={form.title} onChange={(e)=> setForm(f=>({...f, title:e.target.value}))}/>
+                  </div>
+                  <div>
+                    <label className="text-xs font-medium text-slate-200">Block</label>
+                    <select className="ui-select mt-1 w-full px-3 py-2"
+                      value={form.blockId || (settings.blocks[0]?.id||"")}
+                      onChange={(e)=> setForm(f=>({...f, blockId:e.target.value}))}>
+                      {settings.blocks.map(b=> <option key={b.id} value={b.id}>{b.name}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-xs font-medium text-slate-200">Pass 1 date</label>
+                    <input type="date" className="ui-input mt-1 w-full px-3 py-2"
+                      value={form.pass1Date} onChange={(e)=> setForm(f=>({...f, pass1Date:e.target.value}))}/>
+                  </div>
+                  <div>
+                    <label className="text-xs font-medium text-slate-200"># of passes</label>
+                    <input type="number" min={1} max={10} className="ui-input mt-1 w-full px-3 py-2 text-center"
+                      value={form.passes}
+                      onChange={(e)=> {
+                        const n=Math.max(1, Math.min(10, Number(e.target.value||1)));
+                        setForm(f=> ({...f, passes:n, passStrategies: (f.advanced? [...(f.passStrategies||[]).slice(0,n), ...Array.from({length:Math.max(0,n-(f.passStrategies||[]).length)},(_,i)=> (f.passStrategies||[])[i] ?? (settings.defaultPassStrategies[(f.passStrategies||[]).length+i] ?? DEFAULT_FALLBACKS[(f.passStrategies||[]).length+i] ?? "Review"))] : f.passStrategies)}));
+                      }}/>
+                  </div>
+                  <div>
+                    <label className="text-xs font-medium text-slate-200">Advanced</label>
+                    <div className="mt-1 flex items-center gap-2">
+                      <input id="adv" type="checkbox" className="accent-slate-700" checked={form.advanced} onChange={(e)=> setForm(f=> ({...f, advanced:e.target.checked, passStrategies: e.target.checked? mkDefaultStrategies(f.passes): undefined}))}/>
+                      <label htmlFor="adv" className="text-sm">Customize what each pass is for</label>
+                    </div>
+                    {form.advanced && (
+                      <div className="mt-2 grid grid-cols-2 sm:grid-cols-3 gap-2">
+                        {Array.from({length:form.passes},(_,i)=>(
+                          <div key={i} className="text-xs">
+                            <div className="mb-1">Pass P{i+1}</div>
+                            <select className="ui-select w-full px-2 py-1"
+                              value={form.passStrategies[i] ?? settings.defaultPassStrategies[i] ?? (DEFAULT_FALLBACKS[i]||"Review")}
+                              onChange={(e)=> setForm(f=> {
+                                const arr=[...(f.passStrategies||mkDefaultStrategies(f.passes))];
+                                arr[i]=e.target.value; return {...f, passStrategies:arr};
+                              })}>
+                            {PASS_OPTIONS.map(opt => (
+  <option key={`${i}-${opt}`} value={opt}>{opt}</option>
+))}
+                            </select>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                  <div>
+                    <label className="text-xs font-medium text-slate-200">Tags</label>
+                    <div className="mt-1 flex flex-wrap gap-2">
+                      {settings.tags.map(t=>(
+                        <label key={t.id} className="text-xs flex items-center gap-1">
+                          <input type="checkbox" className="accent-slate-700"
+                            checked={form.tags.includes(t.id)}
+                            onChange={(e)=> setForm(f=> ({...f, tags: e.target.checked? [...f.tags,t.id] : f.tags.filter(id=> id!==t.id)}))}/>
+                          <span className="px-2 py-0.5 rounded-full tag-chip" style={{background:t.color}}>{t.label}</span>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="flex justify-end gap-2">
+                    <ToolbarButton onClick={()=> setShowAdd(false)}>Cancel</ToolbarButton>
+                    <ToolbarButton onClick={addLecture} primary>Add</ToolbarButton>
+                  </div>
+                </div>
+              </Modal>
+
+              {/* Settings */}
+              <Modal open={!!(settings && settings.__open)} onClose={()=> setSettings(s=>{const x={...s}; delete x.__open; return x;})} maxW="max-w-3xl">
+                <div className="flex items-center justify-between mb-3">
+                  <div className="text-sm font-semibold">Settings</div>
+                  <button className="text-slate-400" onClick={()=> setSettings(s=>{const x={...s}; delete x.__open; return x;})}>✕</button>
+                </div>
+
+                <div className="grid grid-cols-2 md:grid-cols-3 gap-3 items-end">
+                  <div>
+                    <label className="text-xs font-medium text-slate-200">Last pass: days before block end</label>
+                    <input type="number" min={0} className="ui-input mt-1 w-full px-3 py-2"
+                      value={settings.anchorLastPassDays}
+                      onChange={(e)=> setSettings(s=> ({...s, anchorLastPassDays:Number(e.target.value||0)}))}/>
+                  </div>
+                  {[1,2,3,4,5].map(p=>(
+                    <div key={p}>
+                      <label className="text-xs font-medium text-slate-200">P{p} +days</label>
+                      <input type="number" min={0} className="ui-input mt-1 w-full px-2 py-2 text-center"
+                        value={settings.defaultOffsets[p]!==undefined ? settings.defaultOffsets[p] : 0}
+                        onChange={(e)=> setSettings(s=>{const o=[...s.defaultOffsets]; o[p]=Number(e.target.value||0); return {...s, defaultOffsets:o};})}/>
+                    </div>
+                  ))}
+                  <div>
+                    <label className="text-xs font-medium text-slate-200">Density</label>
+                    <select className="ui-select mt-1 w-full px-3 py-2"
+                      value={settings.density} onChange={(e)=> setSettings(s=> ({...s, density:e.target.value}))}>
+                      <option value="compact">Compact</option>
+                      <option value="comfortable">Comfortable</option>
+                    </select>
+                  </div>
+                </div>
+
+                {/* Defaults for pass strategies */}
+                <div className="mt-6 border-t border-slate-800 pt-4">
+                  <div className="text-sm font-semibold mb-2">Default pass strategies</div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
+                    {Array.from({length:10},(_,i)=> i).map(i=>(
+                      <div key={i} className="text-xs">
+                        <div className="mb-1">P{i+1}</div>
+                        <select className="ui-select w-full px-2 py-1"
+                          value={settings.defaultPassStrategies[i] ?? (DEFAULT_FALLBACKS[i]||"Review")}
+                          onChange={(e)=> setSettings(s=> {
+                            const arr=[...(s.defaultPassStrategies||[])];
+                            arr[i]=e.target.value; return {...s, defaultPassStrategies:arr};
+                          })}>
+                      {PASS_OPTIONS.map(opt => (
+  <option key={`def-${i}-${opt}`} value={opt}>{opt}</option>
+))}
+                        </select>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+{/* Pomodoro */}
+<div id="pomodoro-settings" className="mt-6 border-t border-slate-800 pt-4">
+  <div className="text-sm font-semibold mb-2">Pomodoro</div>
+  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+    <div>
+      <label className="text-xs font-medium text-slate-200">Focus (min)</label>
+      <input type="number" min={1} className="ui-input mt-1 w-full px-3 py-2"
+        value={settings.pomodoro.focusMin}
+        onChange={(e)=> setSettings(s=> ({...s, pomodoro:{...s.pomodoro, focusMin: Math.max(1, Number(e.target.value||25)), state:{...s.pomodoro.state, mode: s.pomodoro.state.mode==='focus'? 'focus': s.pomodoro.state.mode, remainingMs: s.pomodoro.state.mode==='focus'? Math.max(1, Number(e.target.value||25))*60*1000 : s.pomodoro.state.remainingMs } }}))}
+      />
+    </div>
+    <div>
+      <label className="text-xs font-medium text-slate-200">Short break (min)</label>
+      <input type="number" min={1} className="ui-input mt-1 w-full px-3 py-2"
+        value={settings.pomodoro.shortBreakMin}
+        onChange={(e)=> setSettings(s=> ({...s, pomodoro:{...s.pomodoro, shortBreakMin: Math.max(1, Number(e.target.value||5)), state:{...s.pomodoro.state, remainingMs: s.pomodoro.state.mode==='short'? Math.max(1, Number(e.target.value||5))*60*1000 : s.pomodoro.state.remainingMs } }}))}
+      />
+    </div>
+    <div>
+      <label className="text-xs font-medium text-slate-200">Long break (min)</label>
+      <input type="number" min={1} className="ui-input mt-1 w-full px-3 py-2"
+        value={settings.pomodoro.longBreakMin}
+        onChange={(e)=> setSettings(s=> ({...s, pomodoro:{...s.pomodoro, longBreakMin: Math.max(1, Number(e.target.value||15)), state:{...s.pomodoro.state, remainingMs: s.pomodoro.state.mode==='long'? Math.max(1, Number(e.target.value||15))*60*1000 : s.pomodoro.state.remainingMs } }}))}
+      />
+    </div>
+    <div>
+      <label className="text-xs font-medium text-slate-200">Long break every</label>
+      <input type="number" min={1} className="ui-input mt-1 w-full px-3 py-2"
+        value={settings.pomodoro.longEvery}
+        onChange={(e)=> setSettings(s=> ({...s, pomodoro:{...s.pomodoro, longEvery: Math.max(1, Number(e.target.value||4))}}))}
+      />
+    </div>
+  </div>
+</div>
+{/* Calendar tools */}
+<div className="mt-6 border-t border-slate-800 pt-4">
+  <div className="flex items-center justify-between">
+    <div className="text-sm font-semibold">Calendar</div>
+    <ToolbarButton onClick={()=> setImportCalOpen(true)}>
+      Import from .ics
+    </ToolbarButton>
+  </div>
+  <div className="text-[11px] text-slate-400 mt-1">
+    Bulk-add lectures from a calendar file (.ics). We’ll map <code>SUMMARY</code> → title and <code>DTSTART</code> → P1 date.
+  </div>
+</div>
+                <div className="mt-6 border-t border-slate-800 pt-4">
+                  <div className="flex items-center justify-between">
+                    <div className="text-sm font-semibold">Blocks</div>
+                    <ToolbarButton onClick={()=> setSettings(s=> ({...s, __openBlocks:true}))}>Open block manager</ToolbarButton>
+                  </div>
+                </div>
+
+                <div className="mt-4 flex justify-end">
+                  <ToolbarButton onClick={()=> setSettings(s=>{const x={...s}; delete x.__open; return x;})} primary>Close</ToolbarButton>
+                </div>
+              </Modal>
+              
+
+              {/* Block Manager */}
+              <Modal open={!!(settings && settings.__openBlocks)} onClose={()=> setSettings(s=>{const x={...s}; delete x.__openBlocks; return x;})} maxW="max-w-2xl">
+                <div className="flex items-center justify-between mb-3">
+                  <div className="text-sm font-semibold">Manage Blocks</div>
+                  <button className="text-slate-400" onClick={()=> setSettings(s=>{const x={...s}; delete x.__openBlocks; return x;})}>✕</button>
+                </div>
+                <BlockManager settings={settings} setSettings={setSettings}/>
+                <div className="mt-3 flex justify-end">
+                  <ToolbarButton onClick={()=> setSettings(s=>{const x={...s}; delete x.__openBlocks; return x;})} primary>Done</ToolbarButton>
+                </div>
+              </Modal>
+
+              {/* Quiz Runner */}
+              <QuizModal
+                open={quizOpen}
+                onClose={()=> setQuizOpen(false)}
+                lecture={quizLecture}
+                onFinished={finishQuiz}
+                passIndexToMark={quizPassIndex}
+              />
+
+{/* Push Pass Runner */}
+<PushPassModal open={!!pushCtx} onClose={closePush} onApply={applyPush} />
+
+              {/* Attach Quiz dialog */}
+              <ImportQuizDialog
+                open={importOpen}
+                onClose={()=> { setImportOpen(false); setImportLecture(null); }}
+                onImported={handleImportedQuiz}
+              />
+
+<ImportCalendarModal
+  open={importCalOpen}
+  onClose={()=> setImportCalOpen(false)}
+  settings={settings}
+  onImportLectures={importLecturesFromEvents}
+/>
+              {/* Edit Lecture dialog */}
+             <EditLectureDialog
+  open={!!editLecture}
+  lecture={editLecture}
+  onClose={()=> setEditLecture(null)}
+  onSave={(newTitle, newLink, passStrats)=>{
+    updateLecture(editLecture.id, l=> ({
+      ...l,
+      title: newTitle,
+      link: newLink,
+      passStrategies: Array.isArray(passStrats) ? passStrats.slice(0, l.passes) : l.passStrategies
+    }));
+    setEditLecture(null);
+  }}
+/>
+              <PomodoroTimer settings={settings} setSettings={setSettings} />
+            </div>
+          </div>
+        );
+      }
+
+      // ---------- Tag Manager ----------
+      function TagManager({settings,setSettings}){
+        const [label,setLabel]=useState("");
+        const [color,setColor]=useState("#FECACA");
+        const palette=["#FECACA","#FED7AA","#FDE68A","#FEF08A","#D9F99D","#BBF7D0","#99F6E4","#BAE6FD","#C7D2FE","#E9D5FF","#FBCFE8","#E5E7EB"];
+        const addTag=()=>{
+          const id=label.trim().toLowerCase().split(" ").join("-");
+          if(!id) return;
+          if(settings.tags.some(t=>t.id===id)) return;
+          setSettings(s=> ({...s, tags:[...s.tags,{id,label:label.trim(),color}]}));
+          setLabel("");
+        };
+        const delTag=id=> setSettings(s=> ({...s, tags:s.tags.filter(t=>t.id!==id)}));
+        return (
+          <div>
+            <div className="flex items-end gap-3 flex-wrap">
+              <div>
+                <label className="text-xs font-medium text-slate-200">New tag</label>
+                <input className="ui-input mt-1 w-56 px-3 py-2" placeholder="e.g., Foundations2" value={label} onChange={e=>setLabel(e.target.value)}/>
+              </div>
+              <div>
+                <label className="text-xs font-medium text-slate-200">Color</label>
+                <div className="mt-1 flex gap-1 flex-wrap max-w-[260px]">
+                  {palette.map(c=> <button key={c} className="w-6 h-6 rounded border border-slate-600" style={{background:c}} onClick={()=>setColor(c)} title={c}/>)}
+                </div>
+              </div>
+              <ToolbarButton onClick={addTag} primary>Add tag</ToolbarButton>
+            </div>
+            <div className="mt-3 grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2">
+              {settings.tags.map(t=>(
+                <div key={t.id} className="flex items-center justify-between px-2 py-1 rounded-xl border border-slate-600 bg-slate-800">
+                  <span className="text-xs px-2 py-0.5 rounded-full tag-chip" style={{background:t.color}}>{t.label}</span>
+                  <button className="text-xs text-rose-300 hover:underline" onClick={()=> delTag(t.id)}>Delete</button>
+                </div>
+              ))}
+            </div>
+          </div>
+        );
+      }
+
+      // ---------- Block Manager ----------
+      function BlockManager({settings,setSettings}){
+        const [name,setName]=useState("");
+        const [start,setStart]=useState(fmt(today()));
+        const [end,setEnd]=useState(fmt(addDays(today(),27)));
+        const addBlock=()=>{
+          const n=name.trim(); if(!n||!start||!end) return;
+          const b={id:crypto.randomUUID(), name:n, start, end, collapsed:false};
+          setSettings(s=> ({...s, blocks:[b, ...s.blocks]}));
+          setName("");
+        };
+        const delBlock=id=>{
+          setSettings(s=> ({...s, blocks:s.blocks.filter(b=> b.id!==id)}));
+        };
+        const updateBlock=(id,patch)=>{
+          setSettings(s=> ({...s, blocks: s.blocks.map(b=> b.id===id? {...b, ...patch}: b)}));
+        };
+        const moveUp=(id)=>{
+          const arr=[...settings.blocks];
+          const idx=arr.findIndex(b=> b.id===id);
+          if(idx<=0) return;
+          [arr[idx-1],arr[idx]]=[arr[idx],arr[idx-1]];
+          setSettings(s=> ({...s, blocks:arr}));
+        };
+        const moveDown=(id)=>{
+          const arr=[...settings.blocks];
+          const idx=arr.findIndex(b=> b.id===id);
+          if(idx<0 || idx>=arr.length-1) return;
+          [arr[idx+1],arr[idx]]=[arr[idx],arr[idx+1]];
+          setSettings(s=> ({...s, blocks:arr}));
+        };
+        return (
+          <div>
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
+              <div>
+                <label className="text-xs font-medium text-slate-200">Name</label>
+                <input className="ui-input mt-1 w-full px-3 py-2" value={name} onChange={(e)=>setName(e.target.value)} placeholder="Block 2"/>
+              </div>
+              <div>
+                <label className="text-xs font-medium text-slate-200">Start</label>
+                <input type="date" className="ui-input mt-1 w-full px-3 py-2" value={start} onChange={(e)=>setStart(e.target.value)}/>
+              </div>
+              <div>
+                <label className="text-xs font-medium text-slate-200">End</label>
+                <input type="date" className="ui-input mt-1 w-full px-3 py-2" value={end} onChange={(e)=>setEnd(e.target.value)}/>
+              </div>
+              <div className="flex gap-2">
+                <ToolbarButton onClick={addBlock} primary>Add block (top)</ToolbarButton>
+              </div>
+            </div>
+
+            <div className="mt-4 border-t border-slate-800 pt-3 space-y-2 max-h-[300px] overflow-auto">
+              {settings.blocks.map((b,i)=>(
+                <div key={b.id} className="p-2 rounded-xl border border-slate-600 bg-slate-800 flex items-center gap-3">
+                  <span className="text-xs text-slate-300 w-5 text-center">{i+1}</span>
+                  <input className="ui-input px-2 py-1 text-sm" value={b.name} onChange={(e)=> updateBlock(b.id,{name:e.target.value})}/>
+                  <input type="date" className="ui-input px-2 py-1 text-sm" value={b.start} onChange={(e)=> updateBlock(b.id,{start:e.target.value})}/>
+                  <input type="date" className="ui-input px-2 py-1 text-sm" value={b.end} onChange={(e)=> updateBlock(b.id,{end:e.target.value})}/>
+                  <label className="ml-2 text-xs flex items-center gap-1">
+                    <input type="checkbox" className="accent-slate-700" checked={!!b.collapsed} onChange={(e)=> updateBlock(b.id,{collapsed:!!e.target.checked})}/>
+                    Collapsed
+                  </label>
+                  <div className="ml-auto flex items-center gap-1">
+                    <button className="btn text-xs px-2 py-1 rounded-lg border border-slate-600 hover:bg-slate-700" onClick={()=> moveUp(b.id)}>Move up</button>
+                    <button className="btn text-xs px-2 py-1 rounded-lg border border-slate-600 hover:bg-slate-700" onClick={()=> moveDown(b.id)}>Move down</button>
+                    <button className="text-xs text-rose-300 hover:underline" onClick={()=> delBlock(b.id)}>Delete</button>
+                  </div>
+                </div>
+              ))}
+              {settings.blocks.length===0 && <div className="text-sm text-slate-400 dk-muted">No blocks yet.</div>}
+            </div>
+          </div>
+        );
+      }
+// ---------- Pomodoro Timer (floating widget) ----------
+function PomodoroTimer({ settings, setSettings }) {
+  // ----- safe settings + state
+  const pom = settings?.pomodoro || DEFAULT_POMODORO;
+  const state = pom?.state || DEFAULT_POMODORO.state;
+
+  // ----- ticking source
+  const [now, setNow] = React.useState(Date.now());
+
+  // helpers to persist into settings.pomodoro / settings.pomodoro.state
+  const persist = (patch) =>
+    setSettings((s) => ({ ...s, pomodoro: { ...(s.pomodoro || DEFAULT_POMODORO), ...patch } }));
+  const persistState = (patch) =>
+    setSettings((s) => ({
+      ...s,
+      pomodoro: {
+        ...(s.pomodoro || DEFAULT_POMODORO),
+        state: { ...((s.pomodoro && s.pomodoro.state) || DEFAULT_POMODORO.state), ...patch },
+      },
+    }));
+
+  // ----- durations
+  const modeMs = (m) => {
+    if (m === "focus") return (pom.focusMin || 25) * 60 * 1000;
+    if (m === "short") return (pom.shortBreakMin || 5) * 60 * 1000;
+    return (pom.longBreakMin || 15) * 60 * 1000;
+  };
+
+  // ----- format
+  const fmtMMSS = (ms) => {
+    const t = Math.max(0, Math.round(ms / 1000));
+    const m = Math.floor(t / 60), s = t % 60;
+    return `${String(m).padStart(2,"0")}:${String(s).padStart(2,"0")}`;
+  };
+
+  // ----- start/pause/reset
+  const startPause = () => {
+    const nowMs = Date.now();
+    const currentRemaining = state.running
+      ? Math.max(0, state.remainingMs - Math.max(0, nowMs - (state.lastTick || nowMs)))
+      : state.remainingMs;
+
+    if (state.running) {
+      persistState({ running:false, beeping:false, remainingMs: currentRemaining, lastTick:0 });
+    } else {
+      persistState({ running:true,  beeping:false, lastTick: nowMs });
+    }
+  };
+  const reset = () => {
+    persistState({ running:false, remainingMs: modeMs(state.mode), lastTick:0, beeping:false });
+  };
+
+  // ----- audio beep (safe in Electron)
+  const _acRef = React.useRef(null);
+  function getAC() {
+    if (_acRef.current) return _acRef.current;
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    try { _acRef.current = new Ctx(); } catch { _acRef.current = null; }
+    return _acRef.current;
+  }
+  const ding = () => {
+    try {
+      const ac = getAC(); if (!ac) return;
+      ac.resume().then(() => {
+        const osc = ac.createOscillator();
+        const gain = ac.createGain();
+        osc.type = "sine"; osc.frequency.value = 880; gain.gain.value = 0.12;
+        const t = ac.currentTime;
+        gain.gain.setValueAtTime(0.0001, t);
+        gain.gain.exponentialRampToValueAtTime(0.12, t + 0.01);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.35);
+        osc.connect(gain); gain.connect(ac.destination);
+        osc.start(t); osc.stop(t + 0.37);
+      });
+    } catch {}
+  }
+  // prime audio once
+  React.useEffect(() => {
+    const onClick = () => { try { const ac=getAC(); if (ac && ac.state==="suspended") ac.resume(); } catch {} };
+    window.addEventListener("click", onClick, { once:true });
+    return () => window.removeEventListener("click", onClick);
+  }, []);
+
+  // ----- tick when running
+  React.useEffect(() => {
+    if (!state.running) return;
+    const id = setInterval(() => setNow(Date.now()), 250);
+    return () => clearInterval(id);
+  }, [state.running]);
+
+  // on mount: catch up remaining time if running
+  React.useEffect(() => {
+    if (state.running && state.lastTick) {
+      const elapsed = Date.now() - state.lastTick;
+      const newRem = Math.max(0, state.remainingMs - elapsed);
+      if (newRem !== state.remainingMs) {
+        persistState({ remainingMs: newRem, lastTick: Date.now() });
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // derived display time
+  const displayMs = state.running
+    ? Math.max(0, state.remainingMs - Math.max(0, now - (state.lastTick || now)))
+    : state.remainingMs;
+
+  // auto-advance when local time hits zero
+  React.useEffect(() => {
+    if (!state.running) return;
+    const remaining = Math.max(0, state.remainingMs - Math.max(0, now - (state.lastTick || now)));
+    if (remaining === 0) advance("auto");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [now, state.running, state.lastTick, state.remainingMs]);
+
+  // notifications + beeper after auto-finish
+  const beeperRef = React.useRef(null);
+  React.useEffect(() => {
+    const shouldBeep = state.beeping && !state.running;
+    if (shouldBeep) {
+      try { ding(); } catch {}
+      if (!beeperRef.current) beeperRef.current = setInterval(() => { try { ding(); } catch {} }, 1500);
+    } else if (beeperRef.current) {
+      clearInterval(beeperRef.current); beeperRef.current = null;
+    }
+    return () => { if (beeperRef.current) { clearInterval(beeperRef.current); beeperRef.current = null; } };
+  }, [state.beeping, state.running]);
+
+  const notifyDone = (text) => {
+    try {
+      if (!("Notification" in window)) return;
+      const show = () => new Notification(text);
+      if (Notification.permission === "granted") show();
+      else if (Notification.permission !== "denied") {
+        Notification.requestPermission().then((p) => { if (p === "granted") show(); });
+      }
+    } catch {}
+  };
+
+  const advance = (cause = "auto") => {
+    let nextMode = "short";
+    let nextF = state.focussesDone || 0;
+    if (state.mode === "focus") {
+      if (cause === "auto") nextF = nextF + 1;
+      nextMode = pom.longEvery > 0 && nextF % pom.longEvery === 0 ? "long" : "short";
+    } else {
+      nextMode = "focus";
+    }
+    if (cause === "auto") {
+      const label = state.mode === "focus" ? "Focus session complete"
+                  : state.mode === "short" ? "Break over" : "Long break over";
+      notifyDone(`Pomodoro: ${label}`);
+    }
+    persistState({
+      mode: nextMode,
+      running: false,
+      beeping: cause === "auto",
+      remainingMs: modeMs(nextMode),
+      lastTick: 0,
+      focussesDone: nextF,
+    });
+  };
+
+  // ----- drag + position (persist + restore)
+  const wrapRef = React.useRef(null);
+  const pillRef = React.useRef(null);
+
+  // Apply saved position on show (before paint)
+  React.useLayoutEffect(() => {
+    if (!pom.floatingVisible) return;
+    const el = wrapRef.current; if (!el) return;
+    const r = pom?.savedXY?.right ?? 16;
+    const b = pom?.savedXY?.bottom ?? 16;
+    el.style.right = r + "px";
+    el.style.bottom = b + "px";
+  }, [pom.floatingVisible, pom?.savedXY?.right, pom?.savedXY?.bottom]);
+
+  // Drag: attach to the pill itself so remounts are clean; re-init when visible toggles
+  React.useEffect(() => {
+    if (!pom.floatingVisible) return;
+
+    const wrapEl = wrapRef.current;
+    const pillEl = pillRef.current;
+    if (!wrapEl || !pillEl) return;
+
+    let startX = 0, startY = 0;
+    let origRight = 16, origBottom = 16;
+    let dragging = false;
+    let moved = false;
+
+    const isInteractive = (t) =>
+      !!(t && t.nodeType === 1 && t.closest('button, a, input, select, textarea, [role="button"]'));
+
+    const onPointerDown = (e) => {
+      if (isInteractive(e.target)) return;
+      dragging = true;
+      moved = false;
+      startX = e.clientX; startY = e.clientY;
+
+      const cs = window.getComputedStyle(wrapEl);
+      origRight = parseFloat(cs.right) || 16;
+      origBottom = parseFloat(cs.bottom) || 16;
+
+      try { pillEl.setPointerCapture(e.pointerId); } catch {}
+      // don't preventDefault yet; preserve clicks
+    };
+
+    const onPointerMove = (e) => {
+      if (!dragging) return;
+      const dx = e.clientX - startX;
+      const dy = e.clientY - startY;
+
+      if (!moved && (Math.abs(dx) > 2 || Math.abs(dy) > 2)) {
+        moved = true;
+        try { e.preventDefault(); } catch {}
+      }
+      if (moved) {
+        wrapEl.style.right  = Math.max(0, origRight  - dx) + "px";
+        wrapEl.style.bottom = Math.max(0, origBottom - dy) + "px";
+      }
+    };
+
+    const endDrag = (e) => {
+      if (!dragging) return;
+      if (moved) { try { e.preventDefault(); } catch {} }
+
+      dragging = false; moved = false;
+      try { pillEl.releasePointerCapture(e.pointerId); } catch {}
+
+      // Persist where we ended up
+      try {
+        const cs = window.getComputedStyle(wrapEl);
+        const right = Math.max(0, parseFloat(cs.right) || 16);
+        const bottom = Math.max(0, parseFloat(cs.bottom) || 16);
+        persist({ savedXY: { right, bottom } });
+      } catch {}
+    };
+
+    pillEl.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("pointermove", onPointerMove);
+    window.addEventListener("pointerup", endDrag);
+    window.addEventListener("pointercancel", endDrag);
+
+    return () => {
+      pillEl.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", endDrag);
+      window.removeEventListener("pointercancel", endDrag);
+    };
+  }, [pom.floatingVisible]);
+
+  // guard render if hidden
+  if (!pom.floatingVisible) return null;
+
+  // ui colors
+  const colorByMode =
+    state.mode === "focus" ? "from-sky-400 to-violet-400"
+    : state.mode === "short" ? "from-emerald-400 to-cyan-400"
+    : "from-amber-400 to-rose-400";
+
+  // Inline position for initial render (binds to savedXY so React never snaps it back)
+  const posStyle = {
+    touchAction: "none",
+    position: "fixed",
+    right: (pom.savedXY?.right ?? 16) + "px",
+    bottom: (pom.savedXY?.bottom ?? 16) + "px",
+  };
+
+  return (
+    <div
+      ref={wrapRef}
+      className="z-50 select-none"
+      style={posStyle}
+    >
+      <div
+        data-drag
+        ref={pillRef}
+        className="cursor-grab active:cursor-grabbing inline-flex items-center gap-2 px-3 py-2 rounded-full border border-slate-700 bg-slate-900/95 shadow-xl backdrop-blur"
+        title="Drag to move"
+      >
+        {/* Controls (buttons remain clickable) */}
+        <div className="flex items-center gap-2">
+          {/* Mode chip (skip) */}
+          <button
+            onClick={(e) => { e.stopPropagation(); advance("manual"); }}
+            className={`pointer-events-auto text-[11px] px-2 py-[2px] rounded-full bg-gradient-to-r ${colorByMode} text-slate-900 font-semibold hover:opacity-90`}
+            title="Skip to next mode"
+            aria-label="Skip to next mode"
+          >
+            {state.mode === "focus" ? "Focus" : state.mode === "short" ? "Break" : "Long Break"}
+          </button>
+
+          {/* Play / Pause */}
+          <button
+            onClick={startPause}
+            className="w-8 h-8 flex items-center justify-center rounded-md border border-slate-600 bg-slate-800 hover:bg-slate-700"
+            title={state.running ? "Pause" : "Start"}
+            aria-label={state.running ? "Pause" : "Start"}
+          >
+            {state.running ? "⏸" : "▶︎"}
+          </button>
+
+          {/* Time */}
+          <div className="text-lg sm:text-xl font-mono tabular-nums text-center min-w-[68px]">
+            {fmtMMSS(displayMs)}
+          </div>
+
+          {/* Reset / Minimize (save pos) */}
+          <div className="flex flex-col items-center gap-1">
+            <button
+              onClick={reset}
+              className="text-slate-300 hover:text-slate-100 text-xs leading-none"
+              title="Reset"
+              aria-label="Reset"
+            >
+              ↺
+            </button>
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                try {
+                  const el = wrapRef?.current;
+                  const cs = el ? window.getComputedStyle(el) : null;
+                  const right = cs ? parseFloat(cs.right) || 16 : 16;
+                  const bottom = cs ? parseFloat(cs.bottom) || 16 : 16;
+                  persist({ savedXY: { right, bottom }, floatingVisible: false });
+                } catch {
+                  persist({ floatingVisible: false });
+                }
+              }}
+              className="text-slate-300 hover:text-slate-100 text-xs leading-none"
+              title="Minimize"
+              aria-label="Minimize"
+            >
+              –
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+      ReactDOM.createRoot(document.getElementById('root')).render(<SixxApp/>);
+    </script>
+  </body>
+</html>
